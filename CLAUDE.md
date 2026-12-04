@@ -48,7 +48,7 @@
 - **내부(web/서비스만 호출):**
   - `matchmaking`·`user`·`results-worker` — 브라우저는 직접 안 부른다.
 
-**유저 데이터 조회는 BFF 경로**로: `브라우저 → web → user`. web은 데이터를 소유/캐싱하지 않는 통로이자, 세션쿠키↔토큰 변환 지점이며, user 서비스를 외부에 노출하지 않는 방패다. user 의 내부 API(`GET /users/{username}/profile|games`, `POST /internal/games`)는 인증이 없다 — 누구의 것을 보여줄지는 web 이 정한다.
+**유저 데이터 조회는 BFF 경로**로: `브라우저 → web → user`. web은 데이터를 소유/캐싱하지 않는 통로이자, 세션쿠키↔토큰 변환 지점이며, user 서비스를 외부에 노출하지 않는 방패다. user 의 내부 API(`GET /users/{username}/profile|games`, `GET /leaderboard[/{username}]`, `POST /internal/games`)는 인증이 없다 — 누구의 것을 보여줄지는 web 이 정한다.
 
 ### 방 배정(매칭) 흐름
 1. 브라우저가 web(BFF)에 요청 → web이 **matchmaking**에 위임.
@@ -75,7 +75,7 @@
 
 ### 화면 렌더링
 - 로비/인게임 화면 모두 **같은 Next.js 앱**의 다른 라우트로 렌더링. game-session은 화면을 그리지 않는 headless 서버.
-- 화면은 넷: `/`(닉네임 입력) → `/lobby`(방 목록·방 만들기·빠른 시작·코드 입장) → `/room/{코드}`(게임), 그리고 `/profile/{아이디}`(프로필: 계정 + 누적 전적 + 최근 게임 목록. 누구나 볼 수 있고 `/profile`은 내 것으로 리다이렉트).
+- 화면은 다섯: `/`(닉네임 입력) → `/lobby`(방 목록·방 만들기·빠른 시작·코드 입장) → `/room/{코드}`(게임), 그리고 `/profile/{아이디}`(프로필: 계정 + 누적 전적 + 최근 게임 목록. 누구나 볼 수 있고 `/profile`은 내 것으로 리다이렉트), `/leaderboard`(랭킹: 누적 점수·1등 횟수·한 판 최고점 탭, 회원 상위 100명·전체 기간, 로그인했으면 내 순위. 로비처럼 진입 1회 + 새로고침).
 - 방 목록은 `GET /api/rooms` → matchmaking `GET /rooms`. **최초 진입 1회 + 새로고침 버튼**으로만 받는 스냅샷이다(폴링·구독 없음). 참여 가능한 방(`rooms:joinable`)만 나오므로 정원이 찬 방과 아직 아무도 접속하지 않은 예약 방은 빠진다.
 - 닉네임은 sessionStorage(`gachamind:nickname`)에 둔다. 쿼리스트링으로 나르면 방 링크를 복사해 줄 때 남의 닉네임이 따라간다. 닉네임 없이 방 링크로 들어오면 `/?next=/room/{코드}`로 보내 입력받고 되돌린다. 로그인한 사람도 같은 자리에 계정 닉네임을 넣으므로 로비·방 화면은 게스트/회원을 구분하지 않는다.
 
@@ -94,12 +94,12 @@
 ## 디렉토리 구조
 ```
 apps/
-  web/             # Next.js — UI + BFF.  /api/rooms 는 matchmaking, /api/auth·/api/profiles 는 user 로 프록시(세션 쿠키↔토큰)
-                   #   app/(입구) app/lobby app/room/[roomId] app/profile/[username], features/{auth,lobby,room,player,profile,ui}
+  web/             # Next.js — UI + BFF.  /api/rooms 는 matchmaking, /api/auth·/api/profiles·/api/leaderboard 는 user 로 프록시(세션 쿠키↔토큰)
+                   #   app/(입구) app/lobby app/room/[roomId] app/profile/[username] app/leaderboard, features/{auth,lobby,room,player,profile,leaderboard,ui}
   matchmaking/     # Fastify — 방 배정 (Redis 매칭 상태 소유)
   game-session/    # ws — 실시간 authority. src/room.ts(Room/RoomManager), src/index.ts, src/config.ts(샤드 이름·주소 결정)
   gs-gateway/      # /gs/{shard} WebSocket 을 Redis 의 session:{shard} 주소로 이어 주는 중계기
-  user/            # NestJS + TypeORM(Postgres). user DB 의 주인. src/auth(가입·로그인·JWT) src/user(계정) src/history(전적 저장·조회) src/migrations
+  user/            # NestJS + TypeORM(Postgres). user DB 의 주인. src/auth(가입·로그인·JWT) src/user(계정) src/history(전적 저장·조회·리더보드) src/migrations
   results-worker/  # Node + amqplib — game.events 소비 → user POST /internal/games 로 전달
 packages/
   shared/          # 서비스 간 계약 (메시지 타입, Redis 키, MQ 이벤트 스키마)
@@ -136,6 +136,12 @@ Docker 이미지는 루트 `Dockerfile` 하나로 만든다(`--build-arg SERVICE
 - 비밀값(Postgres 비밀번호, `DATABASE_URL`, `JWT_SECRET`)은 Terraform 이 생성해 SSM Parameter Store 에 두고 태스크 정의가 ARN 으로 참조한다.
 - 브랜치: 기본 브랜치는 **`dev`**(작업 브랜치). `main` 은 배포 브랜치라 직접 push 를 막고 **dev → main PR 머지로만** 반영한다(GitHub ruleset `protect-main`: PR 필수·force push/삭제 금지). main 에 머지되는 순간이 배포 시점. 환경이 꺼져 있으면(env.sh down) apply 는 성공하되 새 태스크는 켤 때까지 대기한다(circuit breaker 가 롤백했으면 `deploy.sh apply` 로 다시 밀기).
 - 배포: **main 에 push 되면 GitHub Actions**(`.github/workflows/deploy.yml`)가 바뀐 앱만 arm64 이미지로 빌드(QEMU)·ECR push(태그 = 커밋 sha)하고, `image_tags` map(바뀐 앱 = 새 sha, 나머지 = 지금 배포된 태그)으로 `terraform apply` → 바뀐 서비스만 재배포(무상태 서비스는 무중단, 샤드는 몇 초 끊김). `packages/shared`·`Dockerfile`·lockfile 이 바뀌면 전부. AWS 권한은 OIDC 롤 `gachamind-github-deploy`(main 브랜치만). 수동 배포는 `infra/deploy.sh [all|build|push|apply] [service ...]`.
+- **운영 중 배운 것(2026-09-12 첫 라이브)**:
+  - core 인스턴스 타입을 바꾸면(in-place) ECS 에이전트가 "Container instance type changes are not supported" 로 등록을 거부한다. 옛 컨테이너 인스턴스를 `deregister-container-instance --force` 하고 인스턴스에서 `systemctl stop ecs; rm -rf /var/lib/ecs/data/*; systemctl start ecs` 로 다시 등록시킨다(ID 기반 placement constraint 는 그대로 맞는다).
+  - Service Connect 클라이언트 태스크는 **시작 시점**에 네임스페이스에 있던 이름만 /etc/hosts 에 받는다. 서버 서비스(redis 등)가 나중에 처음 등록되면 먼저 뜬 클라이언트는 `ENOTFOUND` — 클라이언트를 `update-service --force-new-deployment` 로 한 번 재시작하면 된다. 이름이 한 번 생긴 뒤에는(태스크가 0개여도) 다시 생기지 않는 문제.
+  - core 가 안 붙어 있는 동안 배포가 돌면 circuit breaker 가 core 서비스(redis/rabbitmq)를 **옛 태스크 정의로 롤백**할 수 있다. `update-service --task-definition gachamind-<svc> --force-new-deployment` 로 최신 리비전으로 되돌린다.
+  - 운영 DB 스키마가 옛 `synchronize` 시절 것이면 마이그레이션이 `IF NOT EXISTS` 로 건너뛰어 컬럼이 안 맞는다(`column User.username does not exist`). 데이터가 없으면 앱 테이블(`users`, `games`, `game_players`, `user_stats`, `migrations`)을 지우고 user 를 재시작한다.
+  - 전체 종료 때 managed draining 은 동작하지 않는다 — 롤링(min 100%) 서비스는 대체 태스크를 다른 인스턴스에 먼저 놓아야 옛 태스크를 내리는데 놓을 곳이 없어 `Terminating:Wait` 에서 hook 만료(1시간)까지 멈춘다. 그래서 `env.sh down` 은 lifecycle 액션을 바로 CONTINUE 로 완료해 인스턴스를 끈다. draining 이 의미 있는 건 인스턴스가 여럿 남는 스케일인뿐.
 - 접속/로그: SSH 없음. `aws ssm start-session --target <instance_id>`, 로그는 CloudWatch `/gachamind/<service>`(Service Connect 프록시 로그는 같은 그룹의 `service-connect/` 스트림).
 - 다음 단계(미정): 부하 실험으로 game-session 스케일아웃/인 관찰(CPU 대신 샤드당 접속 수 커스텀 지표로 바꾸는 것도 후보), 관리형 데이터 계층(RDS/ElastiCache/Amazon MQ)으로 core 제거. web 은 오토스케일링 안 붙임.
 
@@ -144,5 +150,5 @@ Docker 이미지는 루트 `Dockerfile` 하나로 만든다(`--build-arg SERVICE
 - game-session: 드로잉/채팅/정답판정/게임루프, Redis occupancy 동기화, matchmaking 콜백, 세션 쿠키 신원 확인 구현됨. 클라이언트 자동 재연결은 없음.
 - user: 가입/로그인/`me`, 전적 저장(`POST /internal/games`, gameId 멱등 + `user_stats` 집계 한 트랜잭션), 프로필·전적 조회(`GET /users/{username}/profile|games`) 구현됨. 스키마는 TypeORM 마이그레이션(`synchronize: false`, 기동 시 `migrationsRun`). Baseline 마이그레이션이 기존 테이블(`users`, worker 시절의 `games`/`game_players`)을 IF NOT EXISTS 로 받아들이고, 이후 마이그레이션이 `player_count`·`user_stats`·인덱스를 더하며 기존 데이터를 백필한다. 마이그레이션은 컬럼 추가만 하고 지우거나 이름을 바꾸지 않는다(롤링 배포 중 옛 태스크와 공존).
 - results-worker: `game.events` 소비 → user 내부 API 전달(멱등은 user 가 보장). DB 접속 정보 없음.
-- 프로필 화면(`/profile/{아이디}`) 구현됨. 랭킹(리더보드)은 `user_stats` 만 읽으면 되지만 화면·API는 아직 없다. 닉네임 변경은 없다(JWT 본문에 닉네임이 들어 있어 바꾸려면 재발급 설계가 필요).
+- 프로필 화면(`/profile/{아이디}`) 구현됨. 랭킹(`/leaderboard`)은 `user_stats` 를 정렬 기준별 인덱스로 읽는다(동점은 같은 등수, 전체 기간만. 주간·월간은 없음). 닉네임 변경은 없다(JWT 본문에 닉네임이 들어 있어 바꾸려면 재발급 설계가 필요).
 - 공유 계약(`packages/shared`)에 이미 메시지 타입/Redis 키/이벤트 스키마의 뼈대가 있다.

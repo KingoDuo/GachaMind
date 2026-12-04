@@ -172,5 +172,14 @@ jobs:
             echo "$s → $tag"
           done
           echo "value={$(IFS=,; echo "${pairs[*]}")}" >> "$GITHUB_OUTPUT"
+      # 입구(ALB)는 env.sh up/down 이 켜고 끈다. 배포는 지금 상태를 그대로 넘겨 ALB 를 되살리거나 지우지 않는다.
+      - name: edge_enabled 계산 (지금 ALB 가 있는지)
+        id: edge
+        run: |
+          if aws elbv2 describe-load-balancers --names gachamind >/dev/null 2>&1; then v=true; else v=false; fi
+          echo "edge_enabled=$v"; echo "value=$v" >> "$GITHUB_OUTPUT"
       - run: terraform -chdir=infra/terraform init -input=false
-      - run: terraform -chdir=infra/terraform apply -input=false -auto-approve -var 'image_tags=${{ steps.tags.outputs.value }}'
+      - run: >-
+          terraform -chdir=infra/terraform apply -input=false -auto-approve
+          -var 'image_tags=${{ steps.tags.outputs.value }}'
+          -var 'edge_enabled=${{ steps.edge.outputs.value }}'

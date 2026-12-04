@@ -3,7 +3,8 @@ output "url" {
 }
 
 output "alb_dns_name" {
-  value = aws_lb.main.dns_name
+  description = "edge_enabled=false 면 null"
+  value       = one(aws_lb.main[*].dns_name)
 }
 
 output "ecs_host_public_ip" {
