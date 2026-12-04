@@ -7,8 +7,12 @@
 #   2) terraform apply -var image_tags={...}
 #      대상 서비스 = 새 태그, 나머지 = 지금 ECS 에 배포된 태그 그대로 → 대상 서비스만 재시작된다.
 #
-# 사용법: infra/deploy.sh [build|push|apply|all] [service ...]
-#   서비스를 안 적으면 5개 전부. 예) infra/deploy.sh all web game-session
+# 사용법: infra/deploy.sh [build|push|plan|apply|all] [service ...]
+#   서비스를 안 적으면 6개 전부. 예) infra/deploy.sh all web game-session
+#   plan 은 apply 와 같은 변수로 terraform plan 만 한다(아무것도 바꾸지 않는다).
+#
+# 입구(ALB) 유무: EDGE_ENABLED=true|false 로 정할 수 있고, 안 주면 "지금 ALB 가 있는지"를 그대로 따른다.
+#   배포가 꺼 둔 ALB 를 되살리거나 켜 둔 ALB 를 지우지 않게 하려는 것. env.sh up/down 이 명시적으로 넘긴다.
 #
 set -euo pipefail
 
@@ -24,7 +28,7 @@ cmd="${1:-all}"; shift || true
 SERVICES=("$@")
 # build/push/all 은 서비스를 안 적으면 전부. apply 만 단독으로 부를 땐 "새로 push 한 것"이 없으니
 # 서비스를 명시하지 않는 한 지금 배포된 태그를 그대로 다시 적용한다(인프라 변경만 반영).
-if [ ${#SERVICES[@]} -eq 0 ] && [ "$cmd" != "apply" ]; then SERVICES=("${ALL_SERVICES[@]}"); fi
+if [ ${#SERVICES[@]} -eq 0 ] && [ "$cmd" != "apply" ] && [ "$cmd" != "plan" ]; then SERVICES=("${ALL_SERVICES[@]}"); fi
 
 build() {
   for svc in "${SERVICES[@]}"; do
@@ -56,7 +60,14 @@ current_tag() {
     --query 'taskDefinition.containerDefinitions[0].image' --output text 2>/dev/null | sed 's/.*://' || true
 }
 
-apply() {
+# 지금 ALB 가 있으면 true. EDGE_ENABLED 가 주어지면 그 값.
+edge_enabled() {
+  if [ -n "${EDGE_ENABLED:-}" ]; then echo "$EDGE_ENABLED"; return; fi
+  if aws elbv2 describe-load-balancers --region "$REGION" --names gachamind >/dev/null 2>&1; then echo true; else echo false; fi
+}
+
+# apply/plan 공통 변수: image_tags(대상 = 새 태그, 나머지 = 지금 배포된 태그), edge_enabled.
+tf_vars() {
   local pairs=()
   for svc in "${ALL_SERVICES[@]}"; do
     local tag
@@ -67,15 +78,25 @@ apply() {
     fi
     pairs+=("\"$svc\"=\"$tag\"")
   done
-  local var="{$(IFS=,; echo "${pairs[*]}")}"
-  echo "==> terraform apply image_tags=$var"
-  terraform -chdir="$TF_DIR" apply -input=false -auto-approve -var "image_tags=$var"
+  TF_VARS=(-var "image_tags={$(IFS=,; echo "${pairs[*]}")}" -var "edge_enabled=$(edge_enabled)")
+  echo "==> ${TF_VARS[*]}" >&2
+}
+
+apply() {
+  tf_vars
+  terraform -chdir="$TF_DIR" apply -input=false -auto-approve "${TF_VARS[@]}"
+}
+
+plan() {
+  tf_vars
+  terraform -chdir="$TF_DIR" plan -input=false "${TF_VARS[@]}"
 }
 
 case "$cmd" in
   build) build ;;
   push)  build; push ;;
+  plan)  plan ;;
   apply) apply ;;
   all)   build; push; apply ;;
-  *) echo "usage: $0 [build|push|apply|all] [service ...]" >&2; exit 1 ;;
+  *) echo "usage: $0 [build|push|plan|apply|all] [service ...]" >&2; exit 1 ;;
 esac

@@ -9,6 +9,16 @@ variable "domain" {
   default     = "gachamind.com"
 }
 
+variable "edge_enabled" {
+  description = <<-EOT
+    입구(ALB + 리스너 + Route53 레코드)를 둘지. ALB 는 꺼 둔 동안에도 시간당 과금되므로 환경을 켤 때만 만든다.
+    infra/env.sh up 은 true, down 은 false 로 apply 한다. 배포(deploy.sh / GitHub Actions)는 "지금 ALB 가 있는지"를
+    읽어 그대로 넘긴다 — 배포가 꺼 둔 ALB 를 되살리거나 켜 둔 ALB 를 지우지 않게.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "instance_type" {
   description = "core 인스턴스(redis/postgres/rabbitmq 고정). 이미지가 arm64 라 Graviton(t4g) 계열이어야 한다."
   type        = string

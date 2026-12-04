@@ -7,6 +7,10 @@
 # game-session 은 방이 특정 프로세스에 있어 ALB 로는 고를 수 없다 — 그 판단은 Redis 를 보는 gs-gateway 가 한다.
 # 타깃그룹의 내용물(어느 인스턴스의 어느 포트)은 Terraform 이 아니라 ECS 가 채운다(ecs.tf 의 load_balancer 블록).
 # 태스크가 뜨면 등록되고 내려가면 빠지므로, 여기선 그릇(타깃그룹)과 라우팅 규칙만 정의한다.
+#
+# 켜고 끄기(var.edge_enabled): ALB 는 트래픽이 없어도 시간당 과금되고 공인 IPv4 2개도 붙는다(꺼 둔 동안 월 ~$24).
+# 그래서 ALB·리스너·DNS 레코드는 edge_enabled 일 때만 만든다. env.sh up/down 이 이 값을 바꿔 apply 한다.
+# 타깃그룹·보안 그룹은 무료이고 ECS 서비스가 참조하므로 항상 둔다(ALB 가 없는 동안 타깃은 "unused" 로 남는다).
 
 resource "aws_security_group" "alb" {
   name        = "gachamind-alb"
@@ -36,6 +40,7 @@ resource "aws_security_group" "alb" {
 }
 
 resource "aws_lb" "main" {
+  count              = var.edge_enabled ? 1 : 0
   name               = "gachamind"
   load_balancer_type = "application"
   subnets            = aws_subnet.public[*].id
@@ -88,7 +93,8 @@ resource "aws_lb_target_group" "gs_gateway" {
 
 # ── 리스너 ──
 resource "aws_lb_listener" "http" {
-  load_balancer_arn = aws_lb.main.arn
+  count             = var.edge_enabled ? 1 : 0
+  load_balancer_arn = aws_lb.main[0].arn
   port              = 80
   protocol          = "HTTP"
 
@@ -103,7 +109,8 @@ resource "aws_lb_listener" "http" {
 }
 
 resource "aws_lb_listener" "https" {
-  load_balancer_arn = aws_lb.main.arn
+  count             = var.edge_enabled ? 1 : 0
+  load_balancer_arn = aws_lb.main[0].arn
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
@@ -116,7 +123,8 @@ resource "aws_lb_listener" "https" {
 }
 
 resource "aws_lb_listener_rule" "gs_gateway" {
-  listener_arn = aws_lb_listener.https.arn
+  count        = var.edge_enabled ? 1 : 0
+  listener_arn = aws_lb_listener.https[0].arn
   priority     = 101
 
   action {
@@ -129,4 +137,22 @@ resource "aws_lb_listener_rule" "gs_gateway" {
       values = ["/gs/*"]
     }
   }
+}
+
+# count 를 붙이기 전 주소에서 옮긴다(state 의 기존 리소스를 지우고 다시 만들지 않게).
+moved {
+  from = aws_lb.main
+  to   = aws_lb.main[0]
+}
+moved {
+  from = aws_lb_listener.http
+  to   = aws_lb_listener.http[0]
+}
+moved {
+  from = aws_lb_listener.https
+  to   = aws_lb_listener.https[0]
+}
+moved {
+  from = aws_lb_listener_rule.gs_gateway
+  to   = aws_lb_listener_rule.gs_gateway[0]
 }
