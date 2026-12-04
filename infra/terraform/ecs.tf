@@ -326,8 +326,10 @@ resource "aws_ecs_service" "svc" {
   }
 
   # ALB 뒤에 서는 서비스. ECS 가 태스크의 (인스턴스, 동적 포트)를 타깃그룹에 넣고 뺀다.
+  # 입구가 꺼져 있으면(edge_enabled=false) 연결하지 않는다 — ALB 에 안 붙은 타깃그룹을 가진 서비스는
+  # UpdateService 가 거부돼(InvalidParameterException) 배포가 막힌다. 켤 때 다시 붙는다(롤링 서비스는 갱신 가능).
   dynamic "load_balancer" {
-    for_each = each.value.lb == null ? [] : [each.value.lb]
+    for_each = each.value.lb == null || !var.edge_enabled ? [] : [each.value.lb]
     content {
       target_group_arn = load_balancer.value
       container_name   = each.key
