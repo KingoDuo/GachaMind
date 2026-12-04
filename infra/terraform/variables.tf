@@ -20,7 +20,7 @@ variable "edge_enabled" {
 }
 
 variable "instance_type" {
-  description = "core 인스턴스(redis/postgres/rabbitmq 고정). 이미지가 arm64 라 Graviton(t4g) 계열이어야 한다."
+  description = "core 인스턴스(redis/postgres/rabbitmq, ASG 1대). 이미지가 arm64 라 Graviton(t4g) 계열이어야 한다."
   type        = string
   default     = "t4g.small"
 }
@@ -48,8 +48,8 @@ variable "image_tags" {
   EOT
   type        = map(string)
   validation {
-    condition     = alltrue([for s in ["web", "matchmaking", "game-session", "gs-gateway", "user", "results-worker"] : contains(keys(var.image_tags), s)])
-    error_message = "image_tags 에는 web, matchmaking, game-session, gs-gateway, user, results-worker 키가 모두 있어야 한다."
+    condition     = alltrue([for s in local.app_services : contains(keys(var.image_tags), s)])
+    error_message = "image_tags 에는 web, matchmaking, game-session, gs-gateway, user, results-worker, postgres 키가 모두 있어야 한다."
   }
 }
 
@@ -61,6 +61,16 @@ variable "game_session_scaling" {
   EOT
   type        = object({ min = number, max = number, target_cpu = number })
   default     = { min = 1, max = 8, target_cpu = 60 }
+}
+
+variable "game_session_peak" {
+  description = <<-EOT
+    피크 시간대(기본: 평일 18~24시 KST)에 game-session 최소 태스크(샤드) 수를 미리 올려 둔다.
+    start_cron/end_cron 은 Application Auto Scaling cron 식이고 시간대는 Asia/Seoul 로 해석한다.
+    24시 = 다음 날 0시라 end 는 화~토 0시다.
+  EOT
+  type        = object({ min = number, start_cron = string, end_cron = string })
+  default     = { min = 3, start_cron = "cron(0 18 ? * MON-FRI *)", end_cron = "cron(0 0 ? * TUE-SAT *)" }
 }
 
 variable "game_session_count" {

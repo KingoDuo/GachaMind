@@ -17,9 +17,10 @@
 # ALB → gs-gateway(무상태) → Redis 에서 그 샤드의 (인스턴스 IP, 동적 포트)를 찾아 TCP 로 이어 준다.
 # 그래서 game-session 은 타깃그룹이 없고, 대신 자기 주소를 Redis 에 스스로 등록한다(ECS 컨테이너 메타데이터 파일).
 #
-# 배치: 상태 있는 것(redis/postgres/rabbitmq)은 core 인스턴스에 고정(core = true, launch_type EC2),
+# 배치: 상태 있는 것(redis/postgres/rabbitmq)은 core 인스턴스에(role=core, launch_type EC2),
 # 나머지는 app capacity provider 로 띄운다 — app ASG 인스턴스에만 놓이고, 자리가 모자라면 ECS 가 인스턴스를 늘린다.
-# app 인스턴스가 여러 대면 같은 서비스의 태스크를 인스턴스에 고르게 퍼뜨린다(spread).
+# app 태스크는 먼저 AZ 에, 그다음 인스턴스에 고르게 퍼뜨린다(spread). 무상태 서비스(web/gs-gateway/matchmaking/user)는
+# 2개씩 띄워 AZ 마다 하나가 있게 한다 — 한 AZ 가 죽어도 남은 AZ 의 태스크가 바로 받는다(요구사항 A2).
 
 resource "aws_ecs_cluster" "main" {
   name = "gachamind"
@@ -94,6 +95,8 @@ locals {
   #   core      true 면 core 인스턴스에 고정(상태 있는 것), false 면 app 인스턴스(ASG)에만
   #   cpu       태스크 CPU 한도(1024 = vCPU 1개). 오토스케일링의 CPU 사용률은 이 값 대비라 스케일링 대상엔 필수.
   #   task_role 앱 코드가 AWS API 를 부를 때 쓰는 롤 ARN
+  #   count     태스크 수(desired_count). 무상태 서비스는 2 = AZ 마다 하나
+  #   stop_timeout  SIGTERM 후 SIGKILL 까지 기다리는 초(기본 30)
   services = merge(
     {
       redis = {
@@ -103,18 +106,27 @@ locals {
         connect = true
         core    = true
       }
+      # postgres + WAL-G(infra/postgres). 데이터의 원본은 S3(backup.tf)이고 인스턴스 디스크는 캐시다:
+      # 디스크가 비어 있으면(새 core 인스턴스) S3 에서 복구하며 뜨고, 도는 동안 WAL 을 60초마다 S3 로 보낸다.
       postgres = {
-        image   = "postgres:16-alpine"
-        port    = 5432
-        memory  = 192
-        env     = { POSTGRES_USER = "gachamind", POSTGRES_DB = "gachamind" }
-        secrets = { POSTGRES_PASSWORD = aws_ssm_parameter.postgres_password.arn }
-        # 컨테이너를 갈아도 데이터가 남도록 EC2 디스크에 둔다(EC2 를 갈면 사라진다).
-        volumes = [{ name = "pgdata", host_path = "/data/postgres", container_path = "/var/lib/postgresql/data" }]
-        connect = true
-        core    = true
+        image  = local.ecr["postgres"]
+        port   = 5432
+        memory = 256
+        env = {
+          POSTGRES_USER  = "gachamind"
+          POSTGRES_DB    = "gachamind"
+          WALG_S3_PREFIX = "s3://${aws_s3_bucket.pg_backup.bucket}/pg"
+          AWS_REGION     = var.region
+        }
+        secrets   = { POSTGRES_PASSWORD = aws_ssm_parameter.postgres_password.arn }
+        volumes   = [{ name = "pgdata", host_path = "/data/postgres", container_path = "/var/lib/postgresql/data" }]
+        task_role = aws_iam_role.postgres_task.arn
+        connect   = true
+        core      = true
         # 데이터 디렉토리를 두 프로세스가 동시에 열면 안 된다.
         rolling = false
+        # 내릴 때 마지막 WAL 을 S3 로 보내고 끝낼 시간(entrypoint.sh 의 SIGTERM 처리). ECS 최대값.
+        stop_timeout = 120
       }
       rabbitmq = {
         image   = "rabbitmq:3-management"
@@ -124,6 +136,7 @@ locals {
         core    = true
       }
       web = {
+        count  = 2
         image  = local.ecr["web"]
         port   = 80
         memory = 384
@@ -131,6 +144,7 @@ locals {
         lb     = aws_lb_target_group.web.arn
       }
       matchmaking = {
+        count    = 2
         image    = local.ecr["matchmaking"]
         port     = 4000
         memory   = 128
@@ -140,6 +154,7 @@ locals {
       }
       # 브라우저 WebSocket 을 방이 있는 샤드로 이어 주는 중계기. Redis 만 읽는다.
       gs-gateway = {
+        count  = 2
         image  = local.ecr["gs-gateway"]
         port   = 4100
         memory = 128
@@ -147,6 +162,7 @@ locals {
         lb     = aws_lb_target_group.gs_gateway.arn
       }
       user = {
+        count    = 2
         image    = local.ecr["user"]
         port     = 4010
         memory   = 256
@@ -185,17 +201,19 @@ locals {
   )
 
   service_defaults = {
-    port      = null
-    env       = {}
-    secrets   = {}
-    volumes   = []
-    connect   = false
-    protocol  = null
-    lb        = null
-    rolling   = true
-    core      = false
-    cpu       = null
-    task_role = null
+    port         = null
+    env          = {}
+    secrets      = {}
+    volumes      = []
+    connect      = false
+    protocol     = null
+    lb           = null
+    rolling      = true
+    core         = false
+    cpu          = null
+    task_role    = null
+    count        = 1
+    stop_timeout = null
   }
   svc = { for k, v in local.services : k => merge(local.service_defaults, v) }
 }
@@ -235,6 +253,7 @@ resource "aws_ecs_task_definition" "svc" {
       image             = each.value.image
       essential         = true
       memoryReservation = each.value.memory
+      stopTimeout       = each.value.stop_timeout
       # portMappings.name 은 Service Connect 가 "어느 포트를 이름으로 내놓을지" 고르는 키다.
       portMappings = each.value.port == null ? [] : [
         merge(
@@ -264,7 +283,7 @@ resource "aws_ecs_service" "svc" {
   name            = each.key
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.svc[each.key].arn
-  desired_count   = 1
+  desired_count   = each.value.count
 
   # core 는 capacity provider 밖의 고정 인스턴스라 launch_type EC2, app 은 capacity provider 로 띄운다.
   # capacity provider 로 띄운 태스크만 관리형 스케일링의 계산에 들어간다.
@@ -289,19 +308,20 @@ resource "aws_ecs_service" "svc" {
     rollback = true
   }
 
-  # 어느 인스턴스에 뜰지. core 는 인스턴스 ID 로 못 박는다(속성을 달려면 user_data 를 바꿔야 해서 인스턴스가 교체된다).
+  # 어느 인스턴스에 뜰지: 인스턴스가 user_data 로 단 role 속성(ec2.tf). core 는 특정 인스턴스가 아니라
+  # "지금 core 역할을 하는 인스턴스"에 뜬다 — 그래서 core ASG 가 다른 AZ 에 새로 띄워도 그대로 따라간다.
   # app 은 capacity provider 가 이미 app ASG 인스턴스로 한정하지만, 의도를 드러내려고 role 속성 제약도 같이 둔다.
   placement_constraints {
     type       = "memberOf"
-    expression = each.value.core ? "ec2InstanceId == ${aws_instance.ecs_host.id}" : "attribute:role == app"
+    expression = "attribute:role == ${each.value.core ? "core" : "app"}"
   }
 
-  # app 인스턴스가 여러 대면 같은 서비스의 태스크를 인스턴스에 고르게 퍼뜨린다(web desired 2 → 한 대에 하나씩).
+  # app 태스크는 AZ 에 먼저, 그다음 인스턴스에 고르게(web 2개 → AZ-a 하나, AZ-c 하나).
   dynamic "ordered_placement_strategy" {
-    for_each = each.value.core ? [] : [1]
+    for_each = each.value.core ? [] : ["attribute:ecs.availability-zone", "instanceId"]
     content {
       type  = "spread"
-      field = "instanceId"
+      field = ordered_placement_strategy.value
     }
   }
 
@@ -380,7 +400,11 @@ resource "aws_ecs_service" "game_session" {
     expression = "attribute:role == app"
   }
 
-  # 샤드는 코어 하나를 통째로 쓰는 게 이상적이라 인스턴스에 고르게 퍼뜨린다.
+  # 샤드는 AZ 에 먼저, 그다음 인스턴스에 고르게 퍼뜨린다(한 AZ 가 죽어도 다른 AZ 의 샤드는 살아 있다).
+  ordered_placement_strategy {
+    type  = "spread"
+    field = "attribute:ecs.availability-zone"
+  }
   ordered_placement_strategy {
     type  = "spread"
     field = "instanceId"
@@ -420,6 +444,11 @@ resource "aws_appautoscaling_target" "game_session" {
   scalable_dimension = "ecs:service:DesiredCount"
   min_capacity       = var.game_session_scaling.min
   max_capacity       = var.game_session_scaling.max
+
+  lifecycle {
+    # 피크 스케줄(아래)이 min 을 바꾼다. apply 가 되돌리지 않게 한다.
+    ignore_changes = [min_capacity, max_capacity]
+  }
 }
 
 resource "aws_appautoscaling_policy" "game_session_cpu" {
@@ -437,5 +466,37 @@ resource "aws_appautoscaling_policy" "game_session_cpu" {
     # 늘리는 건 빨리(새 인스턴스까지 2~3분이 더 걸린다), 줄이는 건 천천히(게임 한 판이 끝나야 빈 샤드가 생긴다).
     scale_out_cooldown = 60
     scale_in_cooldown  = 300
+  }
+}
+
+# 피크 스케줄 스케일링(요구사항 E2: 게임이라 평일 저녁에 몰린다).
+# CPU 목표 추적은 "부하가 올라간 뒤" 반응해서 늦다(지표 3분 + 새 인스턴스 2~3분). 몰리는 시간이 예측되면
+# 그 전에 최소 샤드 수를 올려 둔다. 끝나면 원래 최소로 돌려놓고, 그 사이 부하 변화는 CPU 추적이 맡는다.
+# 필요한 인스턴스는 capacity provider 가 따라 늘린다(웜 풀에서 꺼내면 수십 초).
+resource "aws_appautoscaling_scheduled_action" "game_session_peak_start" {
+  name               = "gachamind-game-session-peak-start"
+  service_namespace  = aws_appautoscaling_target.game_session.service_namespace
+  resource_id        = aws_appautoscaling_target.game_session.resource_id
+  scalable_dimension = aws_appautoscaling_target.game_session.scalable_dimension
+  schedule           = var.game_session_peak.start_cron
+  timezone           = "Asia/Seoul"
+
+  scalable_target_action {
+    min_capacity = var.game_session_peak.min
+    max_capacity = var.game_session_scaling.max
+  }
+}
+
+resource "aws_appautoscaling_scheduled_action" "game_session_peak_end" {
+  name               = "gachamind-game-session-peak-end"
+  service_namespace  = aws_appautoscaling_target.game_session.service_namespace
+  resource_id        = aws_appautoscaling_target.game_session.resource_id
+  scalable_dimension = aws_appautoscaling_target.game_session.scalable_dimension
+  schedule           = var.game_session_peak.end_cron
+  timezone           = "Asia/Seoul"
+
+  scalable_target_action {
+    min_capacity = var.game_session_scaling.min
+    max_capacity = var.game_session_scaling.max
   }
 }

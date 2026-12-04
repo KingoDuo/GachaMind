@@ -138,21 +138,3 @@ resource "aws_lb_listener_rule" "gs_gateway" {
     }
   }
 }
-
-# count 를 붙이기 전 주소에서 옮긴다(state 의 기존 리소스를 지우고 다시 만들지 않게).
-moved {
-  from = aws_lb.main
-  to   = aws_lb.main[0]
-}
-moved {
-  from = aws_lb_listener.http
-  to   = aws_lb_listener.http[0]
-}
-moved {
-  from = aws_lb_listener.https
-  to   = aws_lb_listener.https[0]
-}
-moved {
-  from = aws_lb_listener_rule.gs_gateway
-  to   = aws_lb_listener_rule.gs_gateway[0]
-}

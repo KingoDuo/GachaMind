@@ -50,7 +50,7 @@ jobs:
       - id: pick
         shell: bash
         run: |
-          all=(web matchmaking game-session gs-gateway user results-worker)
+          all=(web matchmaking game-session gs-gateway user results-worker postgres)
           before='${{ github.event.before }}'
 
           # 무엇이 바뀌었나. push 면 직전 main 과 diff (PR 머지 커밋도 정상 감지), 수동 실행은 inputs.all 로만.
@@ -66,6 +66,8 @@ jobs:
             else
               # grep 은 매치가 없으면 1 을 돌려주는데 set -e 아래에선 그게 곧 실패다. 바뀐 앱이 없는 것도 정상이다.
               changed=$( (echo "$files" | grep -oE '^apps/[^/]+/' || true) | sed 's|apps/||; s|/||' | sort -u | tr '\n' ' ')
+              # postgres 이미지는 앱이 아니라 infra/postgres 에 있다
+              if echo "$files" | grep -q '^infra/postgres/'; then changed="$changed postgres"; fi
             fi
           fi
 
@@ -103,7 +105,7 @@ jobs:
       - run: >-
           terraform -chdir=infra/terraform apply -input=false -auto-approve
           -target=aws_ecr_repository.app -target=aws_ecr_lifecycle_policy.app
-          -var 'image_tags={"web"="x","matchmaking"="x","game-session"="x","gs-gateway"="x","user"="x","results-worker"="x"}'
+          -var 'image_tags={"web"="x","matchmaking"="x","game-session"="x","gs-gateway"="x","user"="x","results-worker"="x","postgres"="x"}'
 
   build:
     needs: [detect, ecr]
@@ -125,7 +127,8 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
-          context: .
+          # postgres 는 infra/postgres 의 이미지(공식 postgres + WAL-G), 나머지는 루트 Dockerfile
+          context: ${{ matrix.service == 'postgres' && 'infra/postgres' || '.' }}
           platforms: linux/arm64
           build-args: SERVICE=${{ matrix.service }}
           push: true
@@ -154,14 +157,15 @@ jobs:
         run: |
           changed='${{ needs.detect.outputs.services }}'
           pairs=()
-          for s in web matchmaking game-session gs-gateway user results-worker; do
+          for s in web matchmaking game-session gs-gateway user results-worker postgres; do
             if echo "$changed" | jq -e --arg s "$s" 'index($s)' >/dev/null; then
               tag="${{ github.sha }}"
             else
               # "지금 서비스가 실제로 쓰는" 태스크 정의에서 읽는다. 최신 리비전이 아니라 — 롤백됐을 수 있으니.
               td=$(aws ecs describe-services --cluster gachamind --services "$s" --query 'services[0].taskDefinition' --output text 2>/dev/null || true)
+              # 우리 ECR 이미지가 아니면(예: 예전 postgres:16-alpine) 태그가 없는 것으로 본다 → 새 sha
               tag=$([ -n "$td" ] && [ "$td" != "None" ] && aws ecs describe-task-definition --task-definition "$td" \
-                    --query 'taskDefinition.containerDefinitions[0].image' --output text 2>/dev/null | sed 's/.*://' || true)
+                    --query 'taskDefinition.containerDefinitions[0].image' --output text 2>/dev/null | grep "^${{ env.REGISTRY }}/" | sed 's/.*://' || true)
               tag="${tag:-${{ github.sha }}}"
             fi
             # 그 태그의 이미지가 ECR 에 실제로 있어야 한다. 없으면 존재하지 않는 이미지로 배포되어 서비스가 내려간다.
