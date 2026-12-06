@@ -30,12 +30,3 @@ resource "aws_route53_record" "www" {
     evaluate_target_health = true
   }
 }
-
-moved {
-  from = aws_route53_record.apex
-  to   = aws_route53_record.apex[0]
-}
-moved {
-  from = aws_route53_record.www
-  to   = aws_route53_record.www[0]
-}

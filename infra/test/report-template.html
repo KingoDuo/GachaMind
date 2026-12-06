@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gachaMind 인프라 검증 보고서</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2;
+  --seq-1: #84b9f3; --seq-2: #257de0; --seq-3: #0f4a96;
+  --good: #0aac23; --good-text: #006c10; --warning: #fbb315; --critical: #dc3c3d;
+  --critical-wash: rgba(220,60,61,0.10); --good-wash: rgba(10,172,35,0.10); --warning-wash: rgba(251,179,21,0.16);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef;
+    --seq-1: #1757ac; --seq-2: #338ced; --seq-3: #9dc8f7; --good-text: #53c556;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; }
+main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 40px 0 6px; }
+h3 { font-size: 15px; margin: 0 0 2px; }
+p.sub, .muted { color: var(--text-secondary); }
+p.sub { margin: 0 0 14px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-top: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 20px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.tile .v { font-size: 28px; font-weight: 650; line-height: 1.2; }
+.tile .k { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
+.tile .req { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; font-weight: 600; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 600; font-size: 12.5px; }
+td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--grid); padding: 1px 5px; border-radius: 4px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px 1px 7px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.badge.good { background: var(--good-wash); color: var(--good-text); }
+.badge.bad { background: var(--critical-wash); color: var(--critical); }
+.badge.part { background: var(--warning-wash); color: var(--text-primary); }
+.badge .i { font-size: 11px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--text-secondary); margin: 6px 0 2px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--sw); }
+.legend span.nosw::before { display: none; }
+.legend span.line::before { height: 3px; border-radius: 2px; vertical-align: 3px; }
+.legend span.dash::before { height: 0; border-top: 2px dashed var(--sw); background: none; vertical-align: 3px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11.5px; font-family: inherit; }
+svg text.ink { fill: var(--text-primary); }
+svg text.strong { fill: var(--text-primary); font-weight: 600; }
+.grid line { stroke: var(--grid); }
+.axis line { stroke: var(--axis); }
+.drill { margin-top: 18px; }
+.drill + .drill { border-top: 1px solid var(--grid); padding-top: 16px; }
+.drill .head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: baseline; }
+.drill .stats { color: var(--text-secondary); font-size: 13px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+.defect { border-left: 3px solid var(--critical); padding: 2px 0 2px 12px; margin: 12px 0; }
+.defect.open { border-left-color: var(--warning); }
+.defect b { display: block; }
+ul.plain { margin: 6px 0 0; padding-left: 18px; }
+#tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); box-shadow: 0 4px 16px rgba(0,0,0,0.12); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; line-height: 1.45; display: none; white-space: nowrap; }
+#tip .t { color: var(--text-secondary); }
+.events { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 14px; font-size: 13px; margin-top: 10px; }
+.events .n { font-weight: 700; }
+.events .tm { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.callout { background: var(--warning-wash); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 12px; }
+.panel-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); margin: 10px 0 0; }
+details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+  <h1>gachaMind 인프라 검증 보고서</h1>
+  <p class="sub">요구사항 기반으로 바꾼 AWS 구조(2 AZ, core ASG, S3 연속 백업, 사설망, 피크 스케일링)가 의도대로 동작하는지 실제로 켜서 측정했다. 2026-12-04 ~ 12-06, 서울 리전.</p>
+
+  <div class="tiles" id="tiles"></div>
+
+  <h2>요구사항별 결과</h2>
+  <p class="sub">A2, B2, C2, I2 는 측정으로 충족을 확인했고, E2 는 일부만 확인했다.</p>
+  <div class="card"><table id="reqs"></table></div>
+
+  <h2>장애 시연: 무엇이 얼마나 끊겼나</h2>
+  <p class="sub">1초마다 네 경로를 확인했다. 0초가 장애를 넣은 순간이고, 세로 실선은 로그인(데이터 포함)이 다시 10초 연속 성공하기 시작한 시점(RTO)이다. 칸에 마우스를 올리면 값이 보인다.</p>
+  <div class="card">
+    <div class="legend"><span style="--sw: var(--good)">✓ 응답 정상(200)</span><span style="--sw: var(--critical)">✕ 실패 또는 시간 초과</span></div>
+    <div id="drills"></div>
+  </div>
+  <div class="two">
+    <div class="card">
+      <h3>복구 시간(RTO): 로그인이 데이터까지 돌아오기까지</h3>
+      <p class="sub" style="margin-bottom:4px">목표(C2)는 30분(1,800초) 이내이고, 세 번 모두 2분 안팎이었다.</p>
+      <div id="rto"></div>
+    </div>
+    <div class="card">
+      <h3>데이터 손실(RPO): 가입한 회원이 살아남았나</h3>
+      <p class="sub" style="margin-bottom:8px"><b>기존 회원</b>은 장애 75초 전에 가입한 회원으로, WAL 아카이브 주기(60초)가 지나 S3 에 백업된 데이터다. <b>직전 가입 회원</b>은 장애 바로 전에 가입한 회원으로, 아직 S3 에 올라가지 않았을 수 있는 데이터다.</p>
+      <table id="rpo"></table>
+    </div>
+  </div>
+
+  <h2>부하 테스트: 몰리면 늘어나는가 (E2)</h2>
+  <p class="sub" id="loadsub"></p>
+
+  <div class="card">
+    <h3>① 한눈에: 봇 → 부하 → 샤드 (같은 시간축, 연동)</h3>
+    <p class="sub" style="margin-bottom:0">세 패널은 시간축을 공유한다. 아무 패널에나 마우스를 올리면 그 시점의 값이 한꺼번에 보인다. 세로 점선의 번호는 아래 사건 목록과 같다. CPU 는 CloudWatch 1분 평균이라, 그 1분이 끝나는 시점에 점(측정값)을 찍고 점 사이를 곡선으로 이었다. 샤드 수는 ECS 태스크의 실제 시작과 종료 시각으로 셌다.</p>
+    <div class="panel-title">접속한 봇</div><div id="p-bots"></div>
+    <div class="panel-title">game-session CPU 사용률</div>
+    <div class="legend"><span class="line" style="--sw: var(--series-2)">평균 (모든 샤드)</span><span class="line" style="--sw: var(--series-4)">최대 (가장 바쁜 샤드)</span><span class="dash" style="--sw: var(--text-secondary)">스케일아웃 기준 60%</span></div>
+    <div id="p-cpu"></div>
+    <div class="panel-title">용량</div>
+    <div class="legend"><span class="line" style="--sw: var(--series-3)">샤드 실행 중</span><span class="dash" style="--sw: var(--series-3)">샤드 목표</span><span class="line" style="--sw: var(--series-5)">app 인스턴스</span></div>
+    <div id="p-cap"></div>
+    <div class="events" id="events"></div>
+  </div>
+
+  <div class="card">
+    <h3>② 겹쳐 보기: 각 지표를 자기 최댓값 대비 % 로</h3>
+    <p class="sub" style="margin-bottom:0">단위가 다른 값을 한 축에 놓으려고 각자의 최댓값을 100% 로 맞췄다. 높이가 아니라 <b>오르내리는 순서와 시점</b>을 보는 차트다.</p>
+    <div class="legend" id="idx-legend"></div>
+    <div id="p-idx"></div>
+  </div>
+
+  <div class="two">
+    <div class="card">
+      <h3>③ 봇 수와 CPU: 샤드가 늘면 무엇이 바뀌나</h3>
+      <p class="sub" style="margin-bottom:0">1분마다 한 점. 색은 그때 실행 중인 샤드 수이고, 채운 점은 평균, 빈 점은 가장 바쁜 샤드다. 회색 선은 시간 순서다.</p>
+      <div class="legend" id="scatter-legend"></div>
+      <div id="p-scatter"></div>
+    </div>
+    <div class="card">
+      <h3>④ 샤드 하나가 감당하는 접속 수</h3>
+      <p class="sub" style="margin-bottom:0">평균은 전체 봇을 실행 중인 샤드 수로 나눈 값이고, 가장 바쁜 샤드는 방이 실제로 배정된 샤드 기준이다.</p>
+      <div class="legend"><span class="line" style="--sw: var(--series-6)">샤드 평균</span><span class="line" style="--sw: var(--series-7)">가장 바쁜 샤드</span><span class="dash" style="--sw: var(--text-secondary)">샤드당 접속 기준 200 (matchmaking binpack)</span></div>
+      <div id="p-per"></div>
+    </div>
+  </div>
+  <div class="callout" id="load-callout"></div>
+
+  <details class="card"><summary>표로 보기 (1분 간격)</summary><table id="load-table" style="margin-top:8px"></table></details>
+
+  <h2>기능 스모크: 단계별 응답 시간</h2>
+  <p class="sub" id="smokesub"></p>
+  <div class="card"><div id="smoke"></div></div>
+
+  <h2>시연 중 발견하고 고친 결함</h2>
+  <div class="card" id="defects">
+    <div class="defect"><b>① S3 조회 실패를 "백업 없음"으로 착각해 빈 DB 를 만들었다</b>
+      AZ 장애 첫 시연(위 타임라인의 맨 아래)에서 75초 전 데이터까지 사라진 원인이다. <code>wal-g backup-list | grep -q</code> 를 pipefail 아래에서 쓰면 grep 이 먼저 끝날 때 SIGPIPE 로 "실패"가 된다. 종료 코드로 "없음/실패"를 구분하고, 실패면 재시도 후 initdb 없이 종료하도록 고쳤다. 오염된 백업 경로는 세대 <code>pg/g2</code> 로 교체했다.</div>
+    <div class="defect"><b>② NAT 인스턴스(t4g.nano)가 패키지 설치 중 메모리 부족으로 죽었다</b>
+      그래서 사설망의 core 가 ECS 에 등록되지 못했다. 설치하는 동안만 스왑 512MB 를 붙인다.</div>
+    <div class="defect"><b>③ 스케일아웃된 게임 서버가 기동 직후 죽고 재시작을 반복했다</b>
+      태스크 메타데이터의 컨테이너 순서가 태스크마다 달라 Service Connect 프록시를 자기 자신으로 골랐다. 포트로 찾도록 고쳤다(기존 코드 버그).</div>
+    <div class="defect"><b>④ ALB 가 없는 동안 web, gs-gateway 배포가 실패했다</b>
+      서비스의 로드밸런서 연결도 <code>edge_enabled</code> 를 따르게 했다.</div>
+    <div class="defect open"><b>⑤ (미해결) 인스턴스가 교체될 때 게이트웨이를 지나던 게임 접속이 끊긴다</b>
+      AZ 재균형으로 인스턴스가 정리되자 연결 80개가 한꺼번에 끊겼다. 클라이언트 자동 재연결이 필요하다. 게임 서버 샤드 자체는 scale-in 보호로 방이 끝날 때까지 남았다.</div>
+  </div>
+
+  <h2>확인하지 못한 것</h2>
+  <div class="card">
+    <ul class="plain">
+      <li><b>새 샤드가 새 방을 받는 장면</b>: 방 생성(10분)이 끝난 뒤에야 샤드가 늘어서 모든 방이 첫 샤드에 있었다.</li>
+      <li><b>웜 풀이 얼마나 빨라졌는지</b>: 부하 테스트 중에는 샤드 3개가 기존 인스턴스 2대에 들어가 쓰이지 않았다. 대신 게임 서버 배포 중(18:50) 자리가 모자라 웜 풀 인스턴스 1대를 꺼내 <b>65초 만에 투입</b>한 기록이 있다. 같은 조건에서 새로 부팅한 경우와 비교한 측정은 없다.</li>
+      <li><b>피크 스케줄의 실제 동작</b>: 평일 18시를 기다리지 않았다. 설정(<code>cron(0 18 ? * MON-FRI *)</code>, Asia/Seoul, 최소 3)만 확인했다.</li>
+      <li><b>스케일인</b>: 부하가 끝난 뒤 8분만 지켜봤다. 목표 추적의 스케일인은 15분 동안 낮은 상태가 이어져야 일어난다.</li>
+    </ul>
+  </div>
+
+  <h2>모든 실행 기록</h2>
+  <p class="sub">원시 데이터: <code>infra/test/results/runs.ndjson</code> (색인), <code>runs/&lt;run_id&gt;/events.ndjson</code> (이벤트). 조회 방법은 <code>infra/test/README.md</code>.</p>
+  <div class="card"><table id="runs"></table></div>
+  <p class="muted" style="font-size:12px;margin-top:16px" id="gen"></p>
+</main>
+<div id="tip"></div>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const NS = "http://www.w3.org/2000/svg";
+const css = (v) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(v).trim();
+const tip = document.getElementById("tip");
+function showTip(e, html) { tip.innerHTML = html; tip.style.display = "block"; const r = tip.getBoundingClientRect(); let x = e.clientX + 14, y = e.clientY + 14; if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14; if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14; tip.style.left = x + "px"; tip.style.top = y + "px"; }
+function hideTip() { tip.style.display = "none"; }
+function el(tag, attrs = {}, parent) { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); if (parent) parent.appendChild(n); return n; }
+function txt(parent, x, y, s, attrs = {}) { const t = el("text", { x, y, ...attrs }, parent); t.textContent = s; return t; }
+function lin(d0, d1, r0, r1) { const f = (v) => r0 + ((v - d0) / (d1 - d0 || 1)) * (r1 - r0); f.inv = (p) => d0 + ((p - r0) / (r1 - r0)) * (d1 - d0); return f; }
+const fmtS = (s) => s >= 60 ? `${Math.floor(s / 60)}분 ${String(Math.round(s % 60)).padStart(2, "0")}초` : `${Math.round(s)}초`;
+const fmtMin = (s) => `${Math.round(s / 60)}분`;
+const KST = (iso) => new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const badge = (kind, label) => `<span class="badge ${kind}"><span class="i">${kind === "good" ? "✓" : kind === "bad" ? "✕" : "◐"}</span>${label}</span>`;
+
+const drillsOk = DATA.drills.filter((d) => d.result === "pass");
+const rtos = drillsOk.map((d) => d.summary.rto_login_s);
+const azPass = DATA.drills.find((d) => d.result === "pass" && d.summary.scenario === "az");
+const smokeFinal = DATA.runs.filter((r) => r.test === "smoke" && r.stage.startsWith("final") && r.result === "pass");
+const shardMax = Math.max(...DATA.load.scale.map((s) => s[2]));
+
+// ── 타일 ──
+document.getElementById("tiles").innerHTML = [
+  ["A2 가용성", `${azPass.summary.web.longest_gap_s}초`, "AZ 하나를 통째로 죽였을 때 웹이 끊긴 시간"],
+  ["C2 복구 시간", `${Math.min(...rtos)}~${Math.max(...rtos)}초`, "장애 후 로그인(데이터 포함)이 돌아오기까지, 목표 30분"],
+  ["B2 데이터 손실", `${drillsOk.filter((d) => d.summary.canary_old_survived).length}/${drillsOk.length}`, "기존 회원(75초 전 가입)이 살아남은 시연 횟수"],
+  ["기능", `${smokeFinal[0].summary.steps_passed}/${smokeFinal[0].summary.steps_total}`, `스모크 단계 통과 (새 구조 ${smokeFinal.length}회)`],
+  ["E2 확장", `1 → ${shardMax}`, "부하 시 게임 서버 샤드 수 (반응 약 6분 30초)"],
+].map(([r, v, k]) => `<div class="tile"><div class="req">${r}</div><div class="v">${v}</div><div class="k">${k}</div></div>`).join("");
+
+// ── 요구사항 표 ──
+const reqRows = [
+  ["A2", "AZ 하나가 통째로 죽어도 견딤", "good", "충족", `AZ-a 의 app, core, NAT 를 모두 종료 → 웹 끊김 <b>${azPass.summary.web.longest_gap_s}초</b>, core 는 ${azPass.summary.core_az_before.slice(-2)} → ${azPass.summary.core_az_after.slice(-2)} 로 옮겨 복구`],
+  ["B2", "데이터 손실 1분 이내", "good", "충족", "기존 회원 3/3 생존, 직전 가입 회원은 유실(허용 범위)"],
+  ["C2", "30분 이내 자동 복구", "good", "충족", `로그인(데이터 포함) 복구 <b>${rtos.join(", ")}초</b>, 사람 개입 없음`],
+  ["D1", "평소 꺼 둠, 꺼 둔 동안 비용 최소", "good", "충족", "env.sh down 으로 ALB와 인스턴스 0, NAT 정지 → 월 약 $1 (NAT 디스크, S3, Route53)"],
+  ["E2", "평일 18~24시 피크 대응", "part", "부분", `CPU 60% 초과 시 샤드 1 → ${shardMax} (반응 약 6분 30초), 피크 스케줄은 설정만 확인, 웜 풀은 배포 중 1회 사용(65초 만에 투입)`],
+  ["H2", "관리형 대신 직접 구성", "good", "충족", "RDS 대신 Postgres + WAL-G + S3, NAT Gateway 대신 NAT 인스턴스"],
+  ["I2", "상태 서버는 사설망", "good", "충족", "core 가 사설 서브넷, 공인 IP 없음, app SG 에서만 접근"],
+  ["F1, G1, J1", "현행 유지", "good", "유지", "샤드 장애 시 방 끊김 허용, 성능 변경 없음, 알람 없음"],
+];
+document.getElementById("reqs").innerHTML = `<tr><th>요구사항</th><th>내용</th><th>결과</th><th>근거</th></tr>` +
+  reqRows.map(([id, t, k, l, ev]) => `<tr><td><b>${id}</b></td><td>${t}</td><td>${badge(k, l)}</td><td>${ev}</td></tr>`).join("");
+
+// ── 장애 타임라인 ──
+const PROBE_ROWS = [["web", "웹", "/api/health"], ["match", "매칭", "matchmaking + Redis"], ["member", "회원 조회", "user + Postgres"], ["login", "로그인", "기존 회원으로 실제 로그인"]];
+const drillWrap = document.getElementById("drills");
+const tMin = -85, tMax = 200;
+DATA.drills.forEach((d, i) => {
+  const s = d.summary;
+  const rto = s.rto_login_s ?? s.rto_member_s;
+  const name = s.scenario === "az" ? "AZ 장애" : "core 인스턴스 장애";
+  const div = document.createElement("div");
+  div.className = "drill";
+  const result = d.result === "pass" ? badge("good", "통과") : badge("bad", "실패(결함 ①)");
+  const note = d.result === "pass" ? "" : ", 원인: 빈 DB 로 다시 시작됨";
+  div.innerHTML = `<div class="head"><h3>${name}</h3>${result}<span class="stats">${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at)}, 웹 끊김 ${s.web.longest_gap_s}초, 복구 ${fmtS(rto)}, core ${s.core_az_before.slice(-2)} → ${s.core_az_after.slice(-2)}, 기존 회원 ${s.canary_old_survived ? "생존" : "유실"}, 직전 가입 회원 ${s.canary_new_survived ? "생존" : "유실"}${note}</span></div>`;
+  drillWrap.appendChild(div);
+  const rows = PROBE_ROWS.filter(([k]) => d.probes[k]);
+  const W = 960, L = 215, R = 16, rowH = 16, gap = 6, top = 22, H = top + rows.length * (rowH + gap) + 26;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${name} 타임라인` }, div);
+  const x = lin(tMin, tMax, L, W - R);
+  const gg = el("g", { class: "grid" }, svg);
+  for (let t = -60; t <= tMax; t += 30) { el("line", { x1: x(t), x2: x(t), y1: top - 2, y2: H - 22 }, gg); txt(svg, x(t), H - 8, t === 0 ? "0" : `${t > 0 ? "+" : ""}${t}초`, { "text-anchor": "middle" }); }
+  rows.forEach(([k, label, sub], r) => {
+    const y = top + r * (rowH + gap);
+    txt(svg, 0, y + 11, label, { class: "strong" });
+    txt(svg, 66, y + 11, sub, { "font-size": "10.5" });
+    const pts = d.probes[k].filter(([t]) => t >= tMin && t <= tMax);
+    const cw = Math.max(1.5, x(1) - x(0) - 0.6);
+    for (const [t, ok] of pts) el("rect", { x: x(t) - cw / 2, y, width: cw, height: rowH, rx: 1.5, fill: ok ? css("--good") : css("--critical") }, svg);
+    const hit = el("rect", { x: L, y: y - 2, width: W - R - L, height: rowH + 4, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => {
+      const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const sp = p.matrixTransform(svg.getScreenCTM().inverse());
+      const tt = x.inv(sp.x); let best = pts[0];
+      for (const q of pts) if (Math.abs(q[0] - tt) < Math.abs(best[0] - tt)) best = q;
+      showTip(e, `<b>${label}</b> <span class="t">${sub}</span><br>장애 ${best[0] >= 0 ? "후" : "전"} ${Math.abs(best[0]).toFixed(0)}초, ${best[1] ? "✓ 정상" : "✕ 실패"}`);
+    });
+    hit.addEventListener("mouseleave", hideTip);
+  });
+  const ax = el("g", { class: "axis" }, svg);
+  el("line", { x1: x(0), x2: x(0), y1: 4, y2: H - 22, stroke: css("--text-primary"), "stroke-width": 1.5, "stroke-dasharray": "3 3" }, ax);
+  el("line", { x1: x(rto), x2: x(rto), y1: 4, y2: H - 22, stroke: css("--text-primary"), "stroke-width": 1.5 }, ax);
+  txt(svg, x(0) - 4, 13, "장애 주입", { class: "strong", "text-anchor": "end" });
+  txt(svg, x(rto) + 4, 13, `복구 ${rto}초`, { class: "strong" });
+});
+
+// ── RTO 막대 ──
+(() => {
+  const items = drillsOk.map((d) => ({ name: `${d.summary.scenario === "az" ? "AZ 장애" : "core 장애"} (${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at).split(" ").pop()})`, v: d.summary.rto_login_s }));
+  const W = 480, L = 150, R = 56, bh = 22, gap = 12, H = items.length * (bh + gap) + 24;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, document.getElementById("rto"));
+  const x = lin(0, 150, L, W - R);
+  const gg = el("g", { class: "grid" }, svg);
+  for (let t = 0; t <= 150; t += 30) { el("line", { x1: x(t), x2: x(t), y1: 0, y2: H - 20 }, gg); txt(svg, x(t), H - 6, `${t}초`, { "text-anchor": "middle" }); }
+  items.forEach((it, i) => {
+    const y = i * (bh + gap) + 4;
+    txt(svg, 0, y + 15, it.name, { class: "ink" });
+    const w = x(it.v) - x(0);
+    el("path", { d: `M${x(0)},${y} h${w - 4} a4,4 0 0 1 4,4 v${bh - 8} a4,4 0 0 1 -4,4 h${-(w - 4)} z`, fill: css("--series-1") }, svg);
+    txt(svg, x(it.v) + 6, y + 15, `${it.v}초`, { class: "strong" });
+    const hit = el("rect", { x: 0, y: y - 4, width: W, height: bh + 8, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => showTip(e, `<b>${it.name}</b><br>RTO ${fmtS(it.v)}, 목표 30분의 ${(it.v / 1800 * 100).toFixed(1)}%`));
+    hit.addEventListener("mouseleave", hideTip);
+  });
+})();
+
+// ── RPO 표 ──
+document.getElementById("rpo").innerHTML = `<tr><th>시연</th><th>기존 회원<br><span class=muted>75초 전 가입</span></th><th>직전 가입 회원<br><span class=muted>장애 바로 전 가입</span></th></tr>` +
+  DATA.drills.map((d) => `<tr><td>${d.summary.scenario === "az" ? "AZ 장애" : "core 장애"}${d.result === "pass" ? "" : " <span class=muted>(결함 ①)</span>"}<br><span class="muted">${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at)}</span></td><td>${d.summary.canary_old_survived ? badge("good", "생존") : badge("bad", "유실")}</td><td>${d.summary.canary_new_survived ? badge("good", "생존") : badge("part", "유실(허용)")}</td></tr>`).join("");
+
+// ── 부하: 데이터 결합 ──
+// 원시 데이터의 주기가 서로 다르다: 봇 수 10초, AWS 용량 30초, CloudWatch CPU 1분.
+// 10초 격자 하나로 맞춘다. 봇, 샤드, 인스턴스는 직전 값을 유지한다.
+// CPU 1분 평균은 그 1분이 끝나야 알 수 있는 값이라 점을 구간 "끝"에 찍고, 점 사이는 넘치지 않는 곡선으로 잇는다.
+//   구간 가운데에 찍으면 실제보다 먼저 오르내리는 것처럼 보인다(샤드가 늘기 전에 CPU 가 준 것처럼 잘못 읽혔다).
+// 실행 중 샤드 수는 ECS 태스크의 실제 시작과 종료 시각으로 센다(30초 조회는 늦고 빠지기도 한다).
+const LD = DATA.load;
+const BOTS_PER_ROOM = LD.params.bots;
+const rampEnd = Math.max(...LD.rooms.map((r) => r[0]));
+const tEnd = Math.max(...LD.ticks.map((t) => t[0]), ...LD.scale.map((s) => s[0]));
+const cpuPts = LD.cpu.map((c) => [c[0] + 60, c[1], c[2]]); // [구간 끝, 평균, 최대]
+const cpuBin = (t, i) => interp(cpuPts, t, i);
+// 넘치지 않는 곡선(monotone cubic, Fritsch–Carlson). 점 사이에서 값이 최소~최대를 벗어나지 않는다.
+function smoothPath(P) {
+  const n = P.length;
+  if (n < 3) return P.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1]}`).join(" ");
+  const dx = [], m = [], tg = [];
+  for (let i = 0; i < n - 1; i += 1) { dx[i] = P[i + 1][0] - P[i][0]; m[i] = (P[i + 1][1] - P[i][1]) / dx[i]; }
+  tg[0] = m[0]; tg[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i += 1) tg[i] = m[i - 1] * m[i] <= 0 ? 0 : (3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / m[i - 1] + (dx[i] + 2 * dx[i - 1]) / m[i]);
+  let d = `M${P[0][0]},${P[0][1]}`;
+  for (let i = 0; i < n - 1; i += 1) { const h = dx[i] / 3; d += ` C${P[i][0] + h},${P[i][1] + tg[i] * h} ${P[i + 1][0] - h},${P[i + 1][1] - tg[i + 1] * h} ${P[i + 1][0]},${P[i + 1][1]}`; }
+  return d;
+}
+const runningAt = (t) => LD.tasks.length ? LD.tasks.filter(([s, e]) => s != null && s <= t && (e == null || e > t)).length : stepAt(LD.scale, t, 2, LD.scale[0][2]);
+function stepAt(pts, t, i, before = null) { let v = before; for (const p of pts) { if (p[0] <= t) v = p[i]; else break; } return v; }
+function interp(pts, t, i) {
+  if (!pts.length) return null;
+  if (t <= pts[0][0]) return pts[0][i];
+  for (let k = 1; k < pts.length; k += 1) if (t <= pts[k][0]) { const [a, b] = [pts[k - 1], pts[k]]; return a[i] + ((t - a[0]) / (b[0] - a[0])) * (b[i] - a[i]); }
+  return pts[pts.length - 1][i];
+}
+// 가장 바쁜 샤드의 접속 수: 방마다 만들어진 샤드가 기록돼 있다. 부하가 끝나면 0.
+const shardIds = [...new Set(LD.rooms.map((r) => r[2]))];
+function busiestAt(t) {
+  if (t >= LD.stopped) return 0;
+  const per = {};
+  for (const [rt, , sh] of LD.rooms) if (rt <= t) per[sh] = (per[sh] || 0) + BOTS_PER_ROOM;
+  return Math.max(0, ...Object.values(per));
+}
+const TL = [];
+for (let t = 0; t <= tEnd; t += 10) {
+  const running = runningAt(t);
+  const bots = stepAt(LD.ticks, t, 1, 0);
+  TL.push({ t, bots, cpuAvg: cpuBin(t, 1), cpuMax: cpuBin(t, 2), desired: stepAt(LD.scale, t, 1, LD.scale[0][1]), running, inst: stepAt(LD.scale, t, 3, LD.scale[0][3]), perAvg: running ? bots / running : null, busiest: busiestAt(t) });
+}
+const at = (t) => TL.reduce((b, p) => (Math.abs(p.t - t) < Math.abs(b.t - t) ? p : b), TL[0]);
+
+// 사건: 데이터에서 찾는다
+const firstT = (pred) => { const p = TL.find(pred); return p ? p.t : null; };
+const firstScale = (i, v) => { const s = LD.scale.find((x) => x[i] >= v); return s ? s[0] : null; };
+const EV = [
+  { t: (cpuPts.find((c) => c[1] >= 60) || [null])[0], label: "CPU 평균이 60% 를 넘은 첫 측정 (1분 평균)" },
+  { t: rampEnd, label: `방 ${LD.params.rooms}개 생성 끝 (봇 ${LD.params.rooms * BOTS_PER_ROOM}명)` },
+  { t: firstScale(1, 2), label: "샤드 목표 1 → 2 (자동 확장 결정)" },
+  { t: firstT((p) => p.running >= 2), label: "샤드 2개 실행" },
+  { t: firstScale(1, 3), label: "샤드 목표 2 → 3" },
+  { t: LD.stopped, label: "부하 종료 (봇 모두 끊음)" },
+  { t: firstT((p) => p.running >= 3), label: "샤드 3개 실행" },
+].filter((e) => e.t != null).sort((a, b) => a.t - b.t).map((e, i) => ({ ...e, n: i + 1 }));
+const evCpu = EV.find((e) => e.label.startsWith("CPU")), evRun2 = EV.find((e) => e.label === "샤드 2개 실행"), evDes2 = EV.find((e) => e.label.startsWith("샤드 목표 1"));
+
+document.getElementById("loadsub").innerHTML = `방 ${LD.params.rooms}개 × 봇 ${LD.params.bots}명을 ${LD.params.ramp_minutes}분에 걸쳐 만들고, 출제자가 초당 ${LD.params.rate}번 그림 조각(점 ${LD.params.points}개)을 보냈다. ${LD.params.minutes}분 뒤 봇을 모두 끊고 ${LD.params.cooldown}분 더 관찰했다. 원시 데이터의 주기(봇 10초, 용량 30초, CPU 1분)를 10초 격자로 맞춰 그렸다.`;
+
+// ── 공통: 시간축 패널 ──
+const W = 960, PL = 52, PR = 20;
+const xT = lin(0, tEnd, PL, W - PR);
+const SYNC = [];
+function svgPoint(svg, e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+function tooltipAt(t) {
+  const p = at(t);
+  const f = (v, u = "") => (v == null ? "-" : `${Math.round(v)}${u}`);
+  return `<span class="t">시작 후 ${fmtS(p.t)}</span><br>` +
+    `<span style="color:${css("--series-1")}">●</span> 접속 봇 <b>${f(p.bots, "명")}</b><br>` +
+    `<span style="color:${css("--series-2")}">●</span> CPU 평균 <b>${f(p.cpuAvg, "%")}</b> <span style="color:${css("--series-4")}">●</span> 최대 <b>${f(p.cpuMax, "%")}</b><br>` +
+    `<span style="color:${css("--series-3")}">●</span> 샤드 실행 <b>${p.running}</b> / 목표 ${p.desired} <span style="color:${css("--series-5")}">●</span> 인스턴스 <b>${p.inst}</b>`;
+}
+function panel(id, { H, yMax, yTicks, yFmt, lines, threshold, eventLabels = false }) {
+  const T = eventLabels ? 18 : 8, B = 22;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, document.getElementById(id));
+  const y = lin(0, yMax, H - B, T);
+  const gg = el("g", { class: "grid" }, svg);
+  for (const v of yTicks) { el("line", { x1: PL, x2: W - PR, y1: y(v), y2: y(v) }, gg); txt(svg, PL - 6, y(v) + 4, yFmt(v), { "text-anchor": "end" }); }
+  for (let t = 0; t <= tEnd; t += 120) txt(svg, xT(t), H - 6, fmtMin(t), { "text-anchor": "middle" });
+  for (const e of EV) {
+    el("line", { x1: xT(e.t), x2: xT(e.t), y1: T - (eventLabels ? 4 : 0), y2: H - B, stroke: css("--axis"), "stroke-dasharray": "2 3" }, svg);
+    if (eventLabels) txt(svg, xT(e.t), 11, String(e.n), { class: "strong", "text-anchor": "middle" });
+  }
+  el("line", { x1: PL, x2: W - PR, y1: y(0), y2: y(0), stroke: css("--axis") }, svg);
+  if (threshold) { el("line", { x1: PL, x2: W - PR, y1: y(threshold.v), y2: y(threshold.v), stroke: css("--text-secondary"), "stroke-dasharray": "5 4", "stroke-width": 1.5 }, svg); }
+  for (const ln of lines) {
+    let d = "";
+    if (ln.points) {
+      const P = ln.points.map(([t, v]) => [xT(t), y(v)]);
+      d = smoothPath(P);
+      el("path", { d, fill: "none", stroke: css(ln.color), "stroke-width": 2 }, svg);
+      for (const [px, py] of P) el("circle", { cx: px, cy: py, r: 3, fill: css(ln.color), stroke: css("--surface-1"), "stroke-width": 1.5 }, svg);
+    } else {
+      for (const p of TL) { const v = ln.v(p); if (v == null) continue; const px = xT(p.t), py = y(v); d += d ? (ln.step ? ` H${px} V${py}` : ` L${px},${py}`) : `M${px},${py}`; }
+      el("path", { d, fill: "none", stroke: css(ln.color), "stroke-width": 2, "stroke-linejoin": "round", "stroke-dasharray": ln.dash || "" }, svg);
+    }
+    if (ln.label) { const p = at(ln.label.t); txt(svg, xT(p.t) + 6, y(ln.v(p)) + (ln.label.dy ?? -6), ln.label.text, { class: "strong" }); }
+  }
+  const cross = el("line", { y1: T, y2: H - B, stroke: css("--text-secondary"), visibility: "hidden" }, svg);
+  const hit = el("rect", { x: PL, y: 0, width: W - PR - PL, height: H - B, fill: "transparent" }, svg);
+  SYNC.push(cross);
+  hit.addEventListener("mousemove", (e) => {
+    const t = Math.max(0, Math.min(tEnd, xT.inv(svgPoint(svg, e).x)));
+    for (const c of SYNC) { c.setAttribute("x1", xT(t)); c.setAttribute("x2", xT(t)); c.setAttribute("visibility", "visible"); }
+    showTip(e, tooltipAt(t));
+  });
+  hit.addEventListener("mouseleave", () => { hideTip(); for (const c of SYNC) c.setAttribute("visibility", "hidden"); });
+  return { svg, y };
+}
+
+// ① 연동 패널
+panel("p-bots", { H: 120, yMax: 350, yTicks: [0, 100, 200, 300], yFmt: (v) => `${v}명`, eventLabels: true,
+  lines: [{ v: (p) => p.bots, color: "--series-1", label: { t: 300, text: "접속 봇" } }] });
+panel("p-cpu", { H: 150, yMax: 100, yTicks: [0, 20, 40, 60, 80, 100], yFmt: (v) => `${v}%`, threshold: { v: 60 },
+  lines: [
+    { v: (p) => p.cpuAvg, points: cpuPts.map((c) => [c[0], c[1]]), color: "--series-2", label: { t: 900, text: "평균", dy: 16 } },
+    { v: (p) => p.cpuMax, points: cpuPts.map((c) => [c[0], c[2]]), color: "--series-4", label: { t: 840, text: "최대 (가장 바쁜 샤드)" } },
+  ] });
+panel("p-cap", { H: 120, yMax: 4, yTicks: [0, 1, 2, 3, 4], yFmt: (v) => `${v}`,
+  lines: [
+    { v: (p) => p.desired, color: "--series-3", step: true, dash: "6 4" },
+    { v: (p) => p.running, color: "--series-3", step: true, label: { t: 1080, text: "샤드 실행 중" } },
+    { v: (p) => p.inst, color: "--series-5", step: true, label: { t: 300, text: "app 인스턴스", dy: -6 } },
+  ] });
+document.getElementById("events").innerHTML = EV.map((e) => `<span class="n">${e.n}</span><span class="tm">${fmtS(e.t)}</span><span>${e.label}</span>`).join("") +
+  (evCpu && evRun2 ? `<span></span><span></span><span class="muted">CPU 가 기준을 넘고 자동 확장이 결정되기까지 <b>${fmtS(evDes2.t - evCpu.t)}</b>, 새 샤드가 실제로 뜨기까지 <b>${fmtS(evRun2.t - evCpu.t)}</b></span>` : "");
+
+// ② 지수화 겹침
+(() => {
+  const S = [
+    { key: "bots", name: "접속 봇", color: "--series-1", lt: 240 },
+    { key: "cpuAvg", name: "CPU 평균", color: "--series-2", lt: 870, pts: 1 },
+    { key: "running", name: "샤드 실행 중", color: "--series-3", lt: 1150, step: true },
+    { key: "cpuMax", name: "CPU 최대", color: "--series-4", lt: 600, pts: 2 },
+  ];
+  for (const s of S) s.max = Math.max(...TL.map((p) => p[s.key] ?? 0));
+  document.getElementById("idx-legend").innerHTML = S.map((s) => `<span class="line" style="--sw: var(${s.color})">${s.name} (100% = ${Math.round(s.max)}${s.key.startsWith("cpu") ? "%" : s.key === "bots" ? "명" : "개"})</span>`).join("");
+  panel("p-idx", { H: 230, yMax: 110, yTicks: [0, 25, 50, 75, 100], yFmt: (v) => `${v}%`, eventLabels: true,
+    lines: S.map((s) => ({ v: (p) => (p[s.key] == null ? null : (p[s.key] / s.max) * 100), points: s.pts ? cpuPts.map((c) => [c[0], (c[s.pts] / s.max) * 100]) : null, color: s.color, step: s.step, label: { t: s.lt, text: s.name } })) });
+})();
+
+// ③ 산점도: 봇 수 × CPU, 색 = 실행 중 샤드 수
+(() => {
+  const Wd = 470, L = 44, R = 14, T = 10, B = 30, H = 260;
+  const svg = el("svg", { viewBox: `0 0 ${Wd} ${H}` }, document.getElementById("p-scatter"));
+  const x = lin(0, 350, L, Wd - R), y = lin(0, 100, H - B, T);
+  const gg = el("g", { class: "grid" }, svg);
+  for (const v of [0, 20, 40, 60, 80, 100]) { el("line", { x1: L, x2: Wd - R, y1: y(v), y2: y(v) }, gg); txt(svg, L - 6, y(v) + 4, `${v}%`, { "text-anchor": "end" }); }
+  for (const v of [0, 100, 200, 300]) txt(svg, x(v), H - 14, `${v}명`, { "text-anchor": "middle" });
+  txt(svg, Wd - R, H - 2, "접속 봇 →", { "text-anchor": "end" });
+  // 1분 구간마다 한 점(구간 끝 시각). 봇 수와 샤드 수도 구간 끝 시점 값이다.
+  const pts = cpuPts.filter((c) => c[0] <= LD.stopped).map(([t, avg, mx]) => { const p = at(t - 10); return { t, avg, mx, bots: p.bots, sh: p.running }; });
+  const seq = (n) => css(n >= 3 ? "--seq-3" : n === 2 ? "--seq-2" : "--seq-1");
+  const present = [...new Set(pts.map((p) => p.sh))].sort();
+  document.getElementById("scatter-legend").innerHTML = present.map((n) => `<span style="--sw: var(--seq-${Math.min(n, 3)})">샤드 ${n}개</span>`).join("") +
+    `<span class="nosw">● 채운 점: 평균, ○ 빈 점: 가장 바쁜 샤드</span>`;
+  el("path", { d: pts.map((p, i) => `${i ? "L" : "M"}${x(p.bots)},${y(p.avg)}`).join(" "), fill: "none", stroke: css("--axis"), "stroke-width": 1 }, svg);
+  for (const p of pts) {
+    el("circle", { cx: x(p.bots), cy: y(p.mx), r: 4.5, fill: "none", stroke: seq(p.sh), "stroke-width": 2 }, svg);
+    const c = el("circle", { cx: x(p.bots), cy: y(p.avg), r: 5, fill: seq(p.sh), stroke: css("--surface-1"), "stroke-width": 2 }, svg);
+    const hit = el("circle", { cx: x(p.bots), cy: y(p.avg), r: 10, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => showTip(e, `<span class="t">시작 후 ${fmtS(p.t)}</span><br>접속 봇 <b>${p.bots}명</b>, 샤드 <b>${p.sh}개</b><br>CPU 평균 <b>${Math.round(p.avg)}%</b>, 최대 <b>${Math.round(p.mx)}%</b>`));
+    hit.addEventListener("mouseleave", hideTip);
+  }
+  const last = pts.filter((p) => p.sh >= 2).pop();
+  if (last) txt(svg, x(last.bots) - 8, y(last.avg) + 4, "샤드가 늘자 평균만 내려감", { class: "strong", "text-anchor": "end" });
+})();
+
+// ④ 샤드당 접속 수
+(() => {
+  const Wd = 470, L = 44, R = 14, T = 10, B = 22, H = 260;
+  const svg = el("svg", { viewBox: `0 0 ${Wd} ${H}` }, document.getElementById("p-per"));
+  const x = lin(0, tEnd, L, Wd - R), y = lin(0, 350, H - B, T);
+  const gg = el("g", { class: "grid" }, svg);
+  for (const v of [0, 100, 200, 300]) { el("line", { x1: L, x2: Wd - R, y1: y(v), y2: y(v) }, gg); txt(svg, L - 6, y(v) + 4, `${v}`, { "text-anchor": "end" }); }
+  for (let t = 0; t <= tEnd; t += 240) txt(svg, x(t), H - 6, fmtMin(t), { "text-anchor": "middle" });
+  el("line", { x1: L, x2: Wd - R, y1: y(200), y2: y(200), stroke: css("--text-secondary"), "stroke-dasharray": "5 4", "stroke-width": 1.5 }, svg);
+  const line = (key, color, dy, label, lt) => {
+    el("path", { d: TL.map((p, i) => `${i ? "L" : "M"}${x(p.t)},${y(p[key] ?? 0)}`).join(" "), fill: "none", stroke: css(color), "stroke-width": 2 }, svg);
+    const p = at(lt); txt(svg, x(p.t) + 4, y(p[key]) + dy, label, { class: "strong" });
+  };
+  line("busiest", "--series-7", -8, "가장 바쁜 샤드", 760);
+  line("perAvg", "--series-6", 16, "샤드 평균", 880);
+  const hit = el("rect", { x: L, y: T, width: Wd - R - L, height: H - B - T, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (e) => { const p = at(x.inv(svgPoint(svg, e).x)); showTip(e, `<span class="t">시작 후 ${fmtS(p.t)}</span><br>샤드 평균 <b>${Math.round(p.perAvg ?? 0)}명</b><br>가장 바쁜 샤드 <b>${p.busiest}명</b> (샤드 ${p.running}개)`); });
+  hit.addEventListener("mouseleave", hideTip);
+})();
+
+document.getElementById("load-callout").innerHTML = `<b>읽는 법:</b> 봇이 늘자 CPU 가 올랐고, 기준(60%)을 넘은 뒤 자동 확장으로 샤드가 1 → ${Math.max(...TL.map((p) => p.running))}개가 됐다. 샤드가 늘면서 <b>평균</b> CPU 와 <b>샤드 평균</b> 접속 수는 내려갔지만, <b>가장 바쁜 샤드</b>의 부하는 그대로였다. 방은 처음 만들어진 샤드에 남고 옮겨지지 않기 때문이다(${shardIds.length === 1 ? "이번 실행에서는 방 " + LD.params.rooms + "개가 모두 첫 샤드에 배정" : "방 배정 샤드 " + shardIds.length + "개"}). 그래서 확장은 <b>새로 만들어지는 방</b>만 덜어 주고, 이미 붐비는 방은 덜어 주지 못한다. 참고로 CPU 는 1분에 값 하나뿐이라 점 사이의 곡선은 추정이다. 평균이 내려간 첫 측정점(13분 48초)의 값에는 샤드 2가 뜬 13분 20초 이후가 섞여 있다. 반응도 느리다(기준 초과 후 새 샤드까지 ${evCpu && evRun2 ? fmtS(evRun2.t - evCpu.t) : "-"}). 예측 가능한 피크를 스케줄로 <b>미리</b> 늘려 두는 이유다. app 인스턴스는 2대로 충분해 늘지 않았다(샤드 3개가 기존 인스턴스에 들어감). 처음 3대였던 것은 이 테스트 직전의 게임 서버 배포 흔적이다. 롤링 배포로 옛 태스크와 새 태스크가 잠깐 함께 떠야 해서 웜 풀에서 1대를 더 꺼냈고, 그 인스턴스가 비어 있다가 2분쯤 자동으로 정리됐다.`;
+
+// 맨 위 카드와 요구사항 표의 반응 시간을 이 실행의 계산값으로 맞춘다
+if (evCpu && evRun2) for (const n of document.querySelectorAll("#tiles, #reqs")) n.innerHTML = n.innerHTML.replaceAll("반응 약 6분 30초", `기준 초과 후 새 샤드까지 ${fmtS(evRun2.t - evCpu.t)}`);
+
+// 표 보기
+document.getElementById("load-table").innerHTML = `<tr><th class="num">시작 후</th><th class="num">접속 봇</th><th class="num">CPU 평균</th><th class="num">CPU 최대</th><th class="num">샤드 실행/목표</th><th class="num">인스턴스</th><th class="num">가장 바쁜 샤드 접속</th></tr>` +
+  TL.filter((p) => p.t % 60 === 0).map((p) => `<tr><td class="num">${fmtMin(p.t)}</td><td class="num">${p.bots}</td><td class="num">${Math.round(p.cpuAvg)}%</td><td class="num">${Math.round(p.cpuMax)}%</td><td class="num">${p.running}/${p.desired}</td><td class="num">${p.inst}</td><td class="num">${p.busiest}</td></tr>`).join("");
+
+
+// ── 스모크 단계 ──
+(() => {
+  const st = DATA.smoke.steps;
+  const game = st.find((s) => s.name.startsWith("play full game"));
+  const items = st.filter((s) => s !== game);
+  document.getElementById("smokesub").innerHTML = `새 구조에서 13단계 전부 통과(${KST(DATA.runs.find((r) => r.run_id === DATA.smoke.run_id).started_at)}). 게임 한 판(2라운드, 라운드 사이 4초 휴식 포함)은 <b>${(game.ms / 1000).toFixed(1)}초</b>로 다른 단계와 크기가 달라 막대에서 뺐다.`;
+  const KO = { "web health": "웹 헬스체크", "signup x2": "회원가입 ×2", "login": "로그인", "me (세션 쿠키 → user)": "내 정보 (세션 쿠키)", "create room (web → matchmaking)": "방 만들기", "ws connect x2 (gs-gateway → shard)": "WebSocket 연결 ×2", "join room x2": "방 입장 ×2", "room listed (game-session → Redis → matchmaking)": "로비 목록 반영", "chat relay": "채팅 중계", "result persisted (game-session → MQ → worker → user)": "전적 반영 (MQ 경유)", "game history": "전적 목록", "leaderboard": "랭킹" };
+  const W = 960, L = 190, R = 70, bh = 18, gap = 8, H = items.length * (bh + gap) + 26;
+  const max = Math.max(...items.map((s) => s.ms));
+  const top = Math.ceil(max / 100) * 100;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, document.getElementById("smoke"));
+  const x = lin(0, top, L, W - R);
+  const gg = el("g", { class: "grid" }, svg);
+  for (let v = 0; v <= top; v += 100) { el("line", { x1: x(v), x2: x(v), y1: 0, y2: H - 20 }, gg); txt(svg, x(v), H - 6, `${v}ms`, { "text-anchor": "middle" }); }
+  items.forEach((s, i) => {
+    const y = i * (bh + gap) + 2, w = Math.max(4, x(s.ms) - x(0));
+    txt(svg, 0, y + 13, KO[s.name] ?? s.name, { class: "ink" });
+    el("path", { d: `M${x(0)},${y} h${w - 4} a4,4 0 0 1 4,4 v${bh - 8} a4,4 0 0 1 -4,4 h${-(w - 4)} z`, fill: css("--series-1") }, svg);
+    txt(svg, x(0) + w + 6, y + 13, `${s.ms}ms`, { class: "strong" });
+    const hit = el("rect", { x: 0, y: y - 3, width: W, height: bh + 6, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => showTip(e, `<b>${KO[s.name] ?? s.name}</b><br><span class="t">${s.name}</span><br>${s.ms}ms`));
+    hit.addEventListener("mouseleave", hideTip);
+  });
+})();
+
+// ── 실행 기록 표 ──
+const TEST_KO = { smoke: "스모크", load: "부하", "drill-core": "장애: core", "drill-az": "장애: AZ", snapshot: "스냅샷" };
+document.getElementById("runs").innerHTML = `<tr><th>시작 (KST)</th><th>종류</th><th>단계</th><th>결과</th><th class="num">걸린 시간</th><th>run_id</th></tr>` +
+  DATA.runs.map((r) => `<tr><td>${KST(r.started_at)}</td><td>${TEST_KO[r.test] ?? r.test}</td><td>${r.stage}</td><td>${r.result === "pass" ? badge("good", "통과") : r.result === "fail" ? badge("bad", "실패") : badge("part", r.result === "aborted" ? "중단" : r.result)}</td><td class="num">${r.duration_ms ? fmtS(r.duration_ms / 1000) : "-"}</td><td><code>${r.run_id}</code></td></tr>`).join("");
+document.getElementById("gen").textContent = `생성: ${KST(DATA.generated_at)}, infra/test/report.py`;
+</script>
+</body>
+</html>

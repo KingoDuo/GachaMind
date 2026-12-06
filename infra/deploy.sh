@@ -8,7 +8,7 @@
 #      대상 서비스 = 새 태그, 나머지 = 지금 ECS 에 배포된 태그 그대로 → 대상 서비스만 재시작된다.
 #
 # 사용법: infra/deploy.sh [build|push|plan|apply|all] [service ...]
-#   서비스를 안 적으면 6개 전부. 예) infra/deploy.sh all web game-session
+#   서비스를 안 적으면 7개 전부(앱 6개 + postgres). 예) infra/deploy.sh all web game-session
 #   plan 은 apply 와 같은 변수로 terraform plan 만 한다(아무것도 바꾸지 않는다).
 #
 # 입구(ALB) 유무: EDGE_ENABLED=true|false 로 정할 수 있고, 안 주면 "지금 ALB 가 있는지"를 그대로 따른다.
@@ -22,7 +22,7 @@ REGION="${AWS_REGION:-ap-northeast-2}"
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
 REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
 TAG="${IMAGE_TAG:-$(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- . ':!infra' 2>/dev/null || echo -dirty)}"
-ALL_SERVICES=(web matchmaking game-session gs-gateway user results-worker)
+ALL_SERVICES=(web matchmaking game-session gs-gateway user results-worker postgres)
 
 cmd="${1:-all}"; shift || true
 SERVICES=("$@")
@@ -33,8 +33,13 @@ if [ ${#SERVICES[@]} -eq 0 ] && [ "$cmd" != "apply" ] && [ "$cmd" != "plan" ]; t
 build() {
   for svc in "${SERVICES[@]}"; do
     echo "==> build $svc:$TAG"
-    docker build --platform linux/arm64 --build-arg "SERVICE=$svc" \
-      -t "$REGISTRY/gachamind/$svc:$TAG" "$ROOT"
+    if [ "$svc" = "postgres" ]; then
+      # postgres 는 앱이 아니라 infra/postgres 의 이미지(공식 postgres + WAL-G)
+      docker build --platform linux/arm64 -t "$REGISTRY/gachamind/$svc:$TAG" "$ROOT/infra/postgres"
+    else
+      docker build --platform linux/arm64 --build-arg "SERVICE=$svc" \
+        -t "$REGISTRY/gachamind/$svc:$TAG" "$ROOT"
+    fi
   done
 }
 
@@ -42,7 +47,7 @@ push() {
   # 저장소가 먼저 있어야 push 가 된다. 새 앱의 첫 배포를 위해 저장소만 targeted apply 한다.
   terraform -chdir="$TF_DIR" apply -input=false -auto-approve \
     -target=aws_ecr_repository.app -target=aws_ecr_lifecycle_policy.app \
-    -var 'image_tags={"web"="x","matchmaking"="x","game-session"="x","gs-gateway"="x","user"="x","results-worker"="x"}' >/dev/null
+    -var 'image_tags={"web"="x","matchmaking"="x","game-session"="x","gs-gateway"="x","user"="x","results-worker"="x","postgres"="x"}' >/dev/null
   aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY"
   for svc in "${SERVICES[@]}"; do
     echo "==> push $svc:$TAG"
@@ -56,8 +61,9 @@ current_tag() {
   local td
   td=$(aws ecs describe-services --region "$REGION" --cluster gachamind --services "$svc"     --query 'services[0].taskDefinition' --output text 2>/dev/null || true)
   [ -z "$td" ] || [ "$td" = "None" ] && return 0
+  # 우리 ECR 이미지가 아니면(예: 예전 postgres:16-alpine) 태그가 없는 것으로 본다.
   aws ecs describe-task-definition --region "$REGION" --task-definition "$td" \
-    --query 'taskDefinition.containerDefinitions[0].image' --output text 2>/dev/null | sed 's/.*://' || true
+    --query 'taskDefinition.containerDefinitions[0].image' --output text 2>/dev/null | grep "^$REGISTRY/" | sed 's/.*://' || true
 }
 
 # 지금 ALB 가 있으면 true. EDGE_ENABLED 가 주어지면 그 값.
@@ -74,7 +80,9 @@ tf_vars() {
     if [ ${#SERVICES[@]} -gt 0 ] && printf '%s\n' "${SERVICES[@]}" | grep -qx "$svc"; then tag="$TAG"; else tag="$(current_tag "$svc")"; tag="${tag:-$TAG}"; fi
     # 그 태그의 이미지가 ECR 에 실제로 있어야 한다. 없으면 존재하지 않는 이미지로 배포되어 서비스가 내려간다.
     if ! aws ecr describe-images --region "$REGION" --repository-name "gachamind/$svc" --image-ids "imageTag=$tag" >/dev/null 2>&1; then
-      echo "error: gachamind/$svc:$tag 이미지가 ECR 에 없다 — 배포 중단" >&2; exit 1
+      # plan 은 아무것도 바꾸지 않으니 경고만 하고 계속한다(아직 push 안 한 이미지로 변경 범위를 미리 볼 때).
+      if [ "$cmd" = "plan" ]; then echo "warn: gachamind/$svc:$tag 이미지가 ECR 에 아직 없다(plan 이라 계속)" >&2
+      else echo "error: gachamind/$svc:$tag 이미지가 ECR 에 없다 — 배포 중단" >&2; exit 1; fi
     fi
     pairs+=("\"$svc\"=\"$tag\"")
   done

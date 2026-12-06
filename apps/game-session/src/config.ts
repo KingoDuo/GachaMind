@@ -65,9 +65,13 @@ export async function resolveShardIdentity(): Promise<ShardIdentity> {
 
   const [file, task] = await Promise.all([readMetadataFile(metadataFile), readTaskMetadata(metadataUri)]);
   const taskId = task.TaskARN?.split("/").pop();
-  // 이 컨테이너의 매핑. pause 컨테이너("~internal~ecs~pause-…")에도 같은 매핑이 있어 이름으로 고른다.
-  const mapping = task.Containers?.find((c) => !c.Name?.startsWith("~internal~"))
-    ?.Ports?.find((p) => p.ContainerPort === PORT && (p.Protocol ?? "tcp") === "tcp" && p.HostPort);
+  // 이 앱의 포트 매핑. pause 컨테이너("~internal~ecs~pause-…")에도 같은 매핑이 있어 그건 뺀다.
+  // "내부가 아닌 첫 컨테이너"를 고르면 안 된다 — Service Connect 프록시 컨테이너(ecs-service-connect-…, Ports 없음)가
+  // 먼저 나오는 태스크가 있다(목록 순서는 태스크마다 다르다). 그래서 이 포트를 가진 컨테이너를 찾는다.
+  // (2026-12-06 부하 테스트에서 스케일아웃으로 뜬 태스크가 전부 여기서 죽어 재시작을 반복했다.)
+  const mapping = task.Containers?.filter((c) => !c.Name?.startsWith("~internal~"))
+    .flatMap((c) => c.Ports ?? [])
+    .find((p) => p.ContainerPort === PORT && (p.Protocol ?? "tcp") === "tcp" && p.HostPort);
   if (!taskId || !file.HostPrivateIPv4Address || !mapping?.HostPort) {
     throw new Error(
       `ECS metadata is missing task id, host ip or the host port for ${PORT}: ` +

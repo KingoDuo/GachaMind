@@ -1,0 +1,32 @@
+{
+  "run_id": "20261204T095612Z-load-baseline",
+  "test": "load",
+  "stage": "baseline",
+  "target": "https://gachamind.com",
+  "params": {
+    "rooms": 15,
+    "bots": 8,
+    "rate": 40,
+    "points": 16,
+    "minutes": 10,
+    "cooldown": 0
+  },
+  "started_at": "2026-12-04T09:56:12.166Z",
+  "ended_at": "2026-12-04T10:00:25.286Z",
+  "duration_ms": null,
+  "result": "aborted",
+  "summary": {
+    "note": "사용자 요청으로 중간 중단(기존 구조 비교 대신 새 구조 검증에 집중)",
+    "elapsed_ms": 253117
+  },
+  "git": {
+    "sha": "68007ded92c2f0cde387c4ded31872a5c8d1a6fe",
+    "branch": "dev",
+    "dirty": true
+  },
+  "runner": {
+    "host": "seonghyeon-us-Laptop.local",
+    "node": "v25.9.0",
+    "platform": "darwin"
+  }
+}

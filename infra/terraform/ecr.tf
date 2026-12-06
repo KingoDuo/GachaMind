@@ -1,6 +1,8 @@
-# 앱 서비스마다 이미지 저장소 하나. 이미지는 deploy.sh 가 빌드해서 push 한다.
+# 우리가 빌드하는 이미지마다 저장소 하나. 이미지는 deploy.sh / GitHub Actions 가 빌드해서 push 한다.
+#   앱 6개: 루트 Dockerfile(SERVICE 빌드 인자)
+#   postgres: infra/postgres/Dockerfile(공식 postgres + WAL-G)
 locals {
-  app_services = ["web", "matchmaking", "game-session", "gs-gateway", "user", "results-worker"]
+  app_services = ["web", "matchmaking", "game-session", "gs-gateway", "user", "results-worker", "postgres"]
 }
 
 resource "aws_ecr_repository" "app" {

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // 스모크 테스트: 사용자가 하는 일을 봇 두 명으로 처음부터 끝까지 한 번 해 본다.
-//   헬스 → 가입·로그인 → 방 만들기 → 방 목록 → WebSocket 입장 → 채팅 → 게임 한 판(그림·정답) → 전적·랭킹 반영
-// 실패하면 그 단계에서 멈추고 나머지는 skipped 로 남긴다. 각 단계·HTTP 요청·WS 메시지가 원시 이벤트로 기록된다.
+//   헬스 → 가입, 로그인 → 방 만들기 → 방 목록 → WebSocket 입장 → 채팅 → 게임 한 판(그림, 정답) → 전적, 랭킹 반영
+// 실패하면 그 단계에서 멈추고 나머지는 skipped 로 남긴다. 각 단계, HTTP 요청, WS 메시지가 원시 이벤트로 기록된다.
 //
 // 사용법:
 //   node infra/test/smoke.mjs --target https://gachamind.com --stage baseline [--snapshot]
 //   node infra/test/smoke.mjs --target http://localhost:3000 --stage local
-//     --snapshot   시작·끝에 AWS 상태(EC2·ASG·ALB 타깃·ECS 서비스)를 같이 기록
+//     --snapshot   시작, 끝에 AWS 상태(EC2, ASG, ALB 타깃, ECS 서비스)를 같이 기록
 //
-// 주의: 실제 회원 두 명(smoke-<시각>-a/b)이 가입되고 한 판이 전적·랭킹에 남는다.
+// 주의: 실제 회원 두 명(smoke-<시각>-a/b)이 가입되고 한 판이 전적, 랭킹에 남는다.
 
 import { snapshotAws } from "./lib/aws.mjs";
 import { createRun, parseArgs } from "./lib/record.mjs";

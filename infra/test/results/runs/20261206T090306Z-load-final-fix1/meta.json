@@ -1,0 +1,37 @@
+{
+  "run_id": "20261206T090306Z-load-final-fix1",
+  "test": "load",
+  "stage": "final-fix1",
+  "target": "https://gachamind.com",
+  "params": {
+    "rooms": 20,
+    "bots": 8,
+    "rate": 60,
+    "points": 24,
+    "minutes": 10,
+    "cooldown": 5
+  },
+  "started_at": "2026-12-06T09:03:06.314Z",
+  "ended_at": "2026-12-06T09:18:27.058Z",
+  "duration_ms": 920744,
+  "result": "pass",
+  "summary": {
+    "rooms": 20,
+    "shards": [
+      "3cb5de2cd8f64cf3bfc499435f1e8162"
+    ],
+    "sent": 438928,
+    "recv": 1585537,
+    "errors": 80
+  },
+  "git": {
+    "sha": "fa32c50eb8845acfa3e1939dffc47da518de076e",
+    "branch": "dev",
+    "dirty": true
+  },
+  "runner": {
+    "host": "seonghyeon-us-Laptop.local",
+    "node": "v25.9.0",
+    "platform": "darwin"
+  }
+}

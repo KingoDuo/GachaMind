@@ -9,7 +9,9 @@ import { UserModule } from "./user/user.module";
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    // pnpm dev:user 는 apps/user 에서 돈다. 앱 폴더의 .env 가 없으면 저장소 루트의 .env(.env.example 참고)를 읽는다.
+    // 컨테이너(compose/ECS)에서는 파일이 없고 환경변수로 받는다 — 환경변수가 파일보다 우선한다.
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: [".env", "../../.env"] }),
     // forRootAsync: ConfigModule이 .env를 로드한 뒤 DATABASE_URL을 안전하게 주입.
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
