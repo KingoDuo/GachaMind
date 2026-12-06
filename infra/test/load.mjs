@@ -8,6 +8,8 @@
 //     --rate     출제자가 초당 보내는 stroke 수(그림 좌표 팬아웃이 CPU 를 쓴다)
 //     --points   stroke 하나의 점 개수(기본 16)
 //     --minutes  부하 유지 시간. 끝나면 봇을 전부 끊고 --cooldown 분 동안 스케일인을 더 지켜본다(기본 0)
+//     --ramp-minutes  방을 한꺼번에 만들지 않고 이 시간에 걸쳐 고르게 만든다(기본 0 = 한꺼번에).
+//                방은 만들어진 샤드에 계속 있으므로, 스케일아웃으로 생긴 새 샤드가 새 방을 받는지 보려면 천천히 만들어야 한다.
 //
 // 기록(events.ndjson):
 //   load_tick   10초마다 봇 연결 수, 보낸/받은 메시지 수, 오류 수(그 10초 동안)
@@ -29,6 +31,7 @@ const RATE = Number(args.rate ?? 20);
 const POINTS = Number(args.points ?? 16);
 const MINUTES = Number(args.minutes ?? 10);
 const COOLDOWN = Number(args.cooldown ?? 0);
+const RAMP_MINUTES = Number(args["ramp-minutes"] ?? 0);
 const REGION = process.env.AWS_REGION ?? "ap-northeast-2";
 const onAws = target.startsWith("https://");
 
@@ -36,7 +39,7 @@ const run = createRun({
   test: "load",
   stage: String(args.stage ?? "adhoc"),
   target,
-  params: { rooms: ROOMS, bots: BOTS, rate: RATE, points: POINTS, minutes: MINUTES, cooldown: COOLDOWN },
+  params: { rooms: ROOMS, bots: BOTS, rate: RATE, points: POINTS, minutes: MINUTES, cooldown: COOLDOWN, ramp_minutes: RAMP_MINUTES },
 });
 
 const counters = { sent: 0, recv: 0, errors: 0, closed: 0 };
@@ -156,11 +159,14 @@ const scaler = onAws ? setInterval(scaleTick, 30_000) : null;
 if (onAws) await scaleTick();
 
 const rooms = [];
+const loadStartedAt = Date.now();
+const rampGapMs = ROOMS > 1 ? (RAMP_MINUTES * 60_000) / (ROOMS - 1) : 0;
 for (let r = 0; r < ROOMS; r += 1) {
+  if (r > 0 && rampGapMs > 0) await new Promise((res) => setTimeout(res, Math.max(0, loadStartedAt + r * rampGapMs - Date.now())));
   try {
     const room = await createRoom();
     rooms.push(room);
-    run.event("room", { room_id: room.roomId, shard: room.shard });
+    run.event("room", { room_id: room.roomId, shard: room.shard, index: r });
     for (let b = 0; b < BOTS; b += 1) await startBot(room, b);
   } catch (err) {
     counters.errors += 1;
@@ -170,7 +176,8 @@ for (let r = 0; r < ROOMS; r += 1) {
 run.event("ramp_done", { rooms: rooms.length, connected: sockets.size });
 console.log(`  ramp done: ${rooms.length} rooms, ${sockets.size} sockets on shards ${[...new Set(rooms.map((r) => r.shard))].join(",")}`);
 
-await new Promise((res) => setTimeout(res, MINUTES * 60_000));
+// 부하 유지 시간은 첫 방을 만든 시점부터 센다(램프 시간 포함).
+await new Promise((res) => setTimeout(res, Math.max(0, loadStartedAt + MINUTES * 60_000 - Date.now())));
 stopping = true;
 for (const ws of sockets) ws.close();
 run.event("load_stopped", {});
