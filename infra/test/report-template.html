@@ -75,18 +75,18 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
 <div class="viz-root">
 <main>
   <h1>gachaMind 인프라 검증 보고서</h1>
-  <p class="sub">요구사항 기반으로 바꾼 AWS 구조(2 AZ · core ASG · S3 연속 백업 · 사설망 · 피크 스케일링)가 의도대로 동작하는지 실제로 켜서 측정했다. 2026-12-04 ~ 12-06, 서울 리전.</p>
+  <p class="sub">요구사항 기반으로 바꾼 AWS 구조(2 AZ, core ASG, S3 연속 백업, 사설망, 피크 스케일링)가 의도대로 동작하는지 실제로 켜서 측정했다. 2026-12-04 ~ 12-06, 서울 리전.</p>
 
   <div class="tiles" id="tiles"></div>
 
   <h2>요구사항별 결과</h2>
-  <p class="sub">A2·B2·C2·I2 는 측정으로 충족을 확인했고, E2 는 일부만 확인했다.</p>
+  <p class="sub">A2, B2, C2, I2 는 측정으로 충족을 확인했고, E2 는 일부만 확인했다.</p>
   <div class="card"><table id="reqs"></table></div>
 
   <h2>장애 시연: 무엇이 얼마나 끊겼나</h2>
   <p class="sub">1초마다 네 경로를 확인했다. 0초가 장애를 넣은 순간이고, 세로 실선은 로그인(데이터 포함)이 다시 10초 연속 성공하기 시작한 시점(RTO)이다. 칸에 마우스를 올리면 값이 보인다.</p>
   <div class="card">
-    <div class="legend"><span style="--sw: var(--good)">✓ 응답 정상(200)</span><span style="--sw: var(--critical)">✕ 실패·시간 초과</span></div>
+    <div class="legend"><span style="--sw: var(--good)">✓ 응답 정상(200)</span><span style="--sw: var(--critical)">✕ 실패 또는 시간 초과</span></div>
     <div id="drills"></div>
   </div>
   <div class="two">
@@ -96,8 +96,8 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
       <div id="rto"></div>
     </div>
     <div class="card">
-      <h3>데이터 손실(RPO): 카나리 회원이 살아남았나</h3>
-      <p class="sub" style="margin-bottom:8px">장애 75초 전에 가입한 회원(old)은 WAL 아카이브 주기(60초)가 지난 데이터이고, 장애 직전에 가입한 회원(new)은 아직 S3 에 없을 수 있는 데이터다.</p>
+      <h3>데이터 손실(RPO): 가입한 회원이 살아남았나</h3>
+      <p class="sub" style="margin-bottom:8px"><b>기존 회원</b>은 장애 75초 전에 가입한 회원으로, WAL 아카이브 주기(60초)가 지나 S3 에 백업된 데이터다. <b>직전 가입 회원</b>은 장애 바로 전에 가입한 회원으로, 아직 S3 에 올라가지 않았을 수 있는 데이터다.</p>
       <table id="rpo"></table>
     </div>
   </div>
@@ -132,7 +132,7 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
       그래서 사설망의 core 가 ECS 에 등록되지 못했다. 설치하는 동안만 스왑 512MB 를 붙인다.</div>
     <div class="defect"><b>③ 스케일아웃된 게임 서버가 기동 직후 죽고 재시작을 반복했다</b>
       태스크 메타데이터의 컨테이너 순서가 태스크마다 달라 Service Connect 프록시를 자기 자신으로 골랐다. 포트로 찾도록 고쳤다(기존 코드 버그).</div>
-    <div class="defect"><b>④ ALB 가 없는 동안 web·gs-gateway 배포가 실패했다</b>
+    <div class="defect"><b>④ ALB 가 없는 동안 web, gs-gateway 배포가 실패했다</b>
       서비스의 로드밸런서 연결도 <code>edge_enabled</code> 를 따르게 했다.</div>
     <div class="defect open"><b>⑤ (미해결) 인스턴스가 교체될 때 게이트웨이를 지나던 게임 접속이 끊긴다</b>
       AZ 재균형으로 인스턴스가 정리되자 연결 80개가 한꺼번에 끊겼다. 클라이언트 자동 재연결이 필요하다. 게임 서버 샤드 자체는 scale-in 보호로 방이 끝날 때까지 남았다.</div>
@@ -149,7 +149,7 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
   </div>
 
   <h2>모든 실행 기록</h2>
-  <p class="sub">원시 데이터: <code>infra/test/results/runs.ndjson</code> (색인) · <code>runs/&lt;run_id&gt;/events.ndjson</code> (이벤트). 조회 방법은 <code>infra/test/README.md</code>.</p>
+  <p class="sub">원시 데이터: <code>infra/test/results/runs.ndjson</code> (색인), <code>runs/&lt;run_id&gt;/events.ndjson</code> (이벤트). 조회 방법은 <code>infra/test/README.md</code>.</p>
   <div class="card"><table id="runs"></table></div>
   <p class="muted" style="font-size:12px;margin-top:16px" id="gen"></p>
 </main>
@@ -180,28 +180,28 @@ const shardMax = Math.max(...DATA.load.scale.map((s) => s[2]));
 // ── 타일 ──
 document.getElementById("tiles").innerHTML = [
   ["A2 가용성", `${azPass.summary.web.longest_gap_s}초`, "AZ 하나를 통째로 죽였을 때 웹이 끊긴 시간"],
-  ["C2 복구 시간", `${Math.min(...rtos)}~${Math.max(...rtos)}초`, "장애 후 로그인(데이터 포함)이 돌아오기까지 · 목표 30분"],
-  ["B2 데이터 손실", `${drillsOk.filter((d) => d.summary.canary_old_survived).length}/${drillsOk.length}`, "75초 전 데이터가 살아남은 시연 횟수"],
+  ["C2 복구 시간", `${Math.min(...rtos)}~${Math.max(...rtos)}초`, "장애 후 로그인(데이터 포함)이 돌아오기까지, 목표 30분"],
+  ["B2 데이터 손실", `${drillsOk.filter((d) => d.summary.canary_old_survived).length}/${drillsOk.length}`, "기존 회원(75초 전 가입)이 살아남은 시연 횟수"],
   ["기능", `${smokeFinal[0].summary.steps_passed}/${smokeFinal[0].summary.steps_total}`, `스모크 단계 통과 (새 구조 ${smokeFinal.length}회)`],
   ["E2 확장", `1 → ${shardMax}`, "부하 시 게임 서버 샤드 수 (반응 약 6분 30초)"],
 ].map(([r, v, k]) => `<div class="tile"><div class="req">${r}</div><div class="v">${v}</div><div class="k">${k}</div></div>`).join("");
 
 // ── 요구사항 표 ──
 const reqRows = [
-  ["A2", "AZ 하나가 통째로 죽어도 견딤", "good", "충족", `AZ-a 의 app·core·NAT 를 모두 종료 → 웹 끊김 <b>${azPass.summary.web.longest_gap_s}초</b>, core 는 ${azPass.summary.core_az_before.slice(-2)} → ${azPass.summary.core_az_after.slice(-2)} 로 옮겨 복구`],
-  ["B2", "데이터 손실 1분 이내", "good", "충족", "75초 전 가입 회원 3/3 생존 · 장애 직전 가입 회원은 유실(허용 범위)"],
-  ["C2", "30분 이내 자동 복구", "good", "충족", `로그인(데이터 포함) 복구 <b>${rtos.join("·")}초</b>, 사람 개입 없음`],
-  ["D1", "평소 꺼 둠, 꺼 둔 동안 비용 최소", "good", "충족", "env.sh down 으로 ALB·인스턴스 0, NAT 정지 → 월 약 $1 (NAT 디스크·S3·Route53)"],
-  ["E2", "평일 18~24시 피크 대응", "part", "부분", `CPU 60% 초과 시 샤드 1 → ${shardMax} (반응 약 6분 30초) · 피크 스케줄은 설정만 확인 · 웜 풀은 미사용`],
+  ["A2", "AZ 하나가 통째로 죽어도 견딤", "good", "충족", `AZ-a 의 app, core, NAT 를 모두 종료 → 웹 끊김 <b>${azPass.summary.web.longest_gap_s}초</b>, core 는 ${azPass.summary.core_az_before.slice(-2)} → ${azPass.summary.core_az_after.slice(-2)} 로 옮겨 복구`],
+  ["B2", "데이터 손실 1분 이내", "good", "충족", "기존 회원 3/3 생존, 직전 가입 회원은 유실(허용 범위)"],
+  ["C2", "30분 이내 자동 복구", "good", "충족", `로그인(데이터 포함) 복구 <b>${rtos.join(", ")}초</b>, 사람 개입 없음`],
+  ["D1", "평소 꺼 둠, 꺼 둔 동안 비용 최소", "good", "충족", "env.sh down 으로 ALB와 인스턴스 0, NAT 정지 → 월 약 $1 (NAT 디스크, S3, Route53)"],
+  ["E2", "평일 18~24시 피크 대응", "part", "부분", `CPU 60% 초과 시 샤드 1 → ${shardMax} (반응 약 6분 30초), 피크 스케줄은 설정만 확인, 웜 풀은 미사용`],
   ["H2", "관리형 대신 직접 구성", "good", "충족", "RDS 대신 Postgres + WAL-G + S3, NAT Gateway 대신 NAT 인스턴스"],
   ["I2", "상태 서버는 사설망", "good", "충족", "core 가 사설 서브넷, 공인 IP 없음, app SG 에서만 접근"],
-  ["F1·G1·J1", "현행 유지", "good", "유지", "샤드 장애 시 방 끊김 허용 · 성능 변경 없음 · 알람 없음"],
+  ["F1, G1, J1", "현행 유지", "good", "유지", "샤드 장애 시 방 끊김 허용, 성능 변경 없음, 알람 없음"],
 ];
 document.getElementById("reqs").innerHTML = `<tr><th>요구사항</th><th>내용</th><th>결과</th><th>근거</th></tr>` +
   reqRows.map(([id, t, k, l, ev]) => `<tr><td><b>${id}</b></td><td>${t}</td><td>${badge(k, l)}</td><td>${ev}</td></tr>`).join("");
 
 // ── 장애 타임라인 ──
-const PROBE_ROWS = [["web", "웹", "/api/health"], ["match", "매칭", "matchmaking + Redis"], ["member", "회원 조회", "user + Postgres"], ["login", "로그인", "카나리 old 실제 로그인"]];
+const PROBE_ROWS = [["web", "웹", "/api/health"], ["match", "매칭", "matchmaking + Redis"], ["member", "회원 조회", "user + Postgres"], ["login", "로그인", "기존 회원으로 실제 로그인"]];
 const drillWrap = document.getElementById("drills");
 const tMin = -85, tMax = 200;
 DATA.drills.forEach((d, i) => {
@@ -210,9 +210,9 @@ DATA.drills.forEach((d, i) => {
   const name = s.scenario === "az" ? "AZ 장애" : "core 인스턴스 장애";
   const div = document.createElement("div");
   div.className = "drill";
-  const result = d.result === "pass" ? badge("good", "통과") : badge("bad", "실패 · 결함 ①");
-  const note = d.result === "pass" ? "" : " · 75초 전 데이터까지 유실(빈 DB 로 재시작)";
-  div.innerHTML = `<div class="head"><h3>${name}</h3>${result}<span class="stats">${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at)} · 웹 끊김 ${s.web.longest_gap_s}초 · 복구 ${fmtS(rto)} · core ${s.core_az_before.slice(-2)} → ${s.core_az_after.slice(-2)} · old ${s.canary_old_survived ? "생존" : "유실"} / new ${s.canary_new_survived ? "생존" : "유실"}${note}</span></div>`;
+  const result = d.result === "pass" ? badge("good", "통과") : badge("bad", "실패(결함 ①)");
+  const note = d.result === "pass" ? "" : ", 원인: 빈 DB 로 다시 시작됨";
+  div.innerHTML = `<div class="head"><h3>${name}</h3>${result}<span class="stats">${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at)}, 웹 끊김 ${s.web.longest_gap_s}초, 복구 ${fmtS(rto)}, core ${s.core_az_before.slice(-2)} → ${s.core_az_after.slice(-2)}, 기존 회원 ${s.canary_old_survived ? "생존" : "유실"}, 직전 가입 회원 ${s.canary_new_survived ? "생존" : "유실"}${note}</span></div>`;
   drillWrap.appendChild(div);
   const rows = PROBE_ROWS.filter(([k]) => d.probes[k]);
   const W = 960, L = 215, R = 16, rowH = 16, gap = 6, top = 22, H = top + rows.length * (rowH + gap) + 26;
@@ -232,7 +232,7 @@ DATA.drills.forEach((d, i) => {
       const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const sp = p.matrixTransform(svg.getScreenCTM().inverse());
       const tt = x.inv(sp.x); let best = pts[0];
       for (const q of pts) if (Math.abs(q[0] - tt) < Math.abs(best[0] - tt)) best = q;
-      showTip(e, `<b>${label}</b> <span class="t">${sub}</span><br>장애 ${best[0] >= 0 ? "후" : "전"} ${Math.abs(best[0]).toFixed(0)}초 · ${best[1] ? "✓ 정상" : "✕ 실패"}`);
+      showTip(e, `<b>${label}</b> <span class="t">${sub}</span><br>장애 ${best[0] >= 0 ? "후" : "전"} ${Math.abs(best[0]).toFixed(0)}초, ${best[1] ? "✓ 정상" : "✕ 실패"}`);
     });
     hit.addEventListener("mouseleave", hideTip);
   });
@@ -245,7 +245,7 @@ DATA.drills.forEach((d, i) => {
 
 // ── RTO 막대 ──
 (() => {
-  const items = drillsOk.map((d) => ({ name: `${d.summary.scenario === "az" ? "AZ 장애" : "core 장애"} · ${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at).split(" ").pop()}`, v: d.summary.rto_login_s }));
+  const items = drillsOk.map((d) => ({ name: `${d.summary.scenario === "az" ? "AZ 장애" : "core 장애"} (${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at).split(" ").pop()})`, v: d.summary.rto_login_s }));
   const W = 480, L = 150, R = 56, bh = 22, gap = 12, H = items.length * (bh + gap) + 24;
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, document.getElementById("rto"));
   const x = lin(0, 150, L, W - R);
@@ -258,14 +258,14 @@ DATA.drills.forEach((d, i) => {
     el("path", { d: `M${x(0)},${y} h${w - 4} a4,4 0 0 1 4,4 v${bh - 8} a4,4 0 0 1 -4,4 h${-(w - 4)} z`, fill: css("--series-1") }, svg);
     txt(svg, x(it.v) + 6, y + 15, `${it.v}초`, { class: "strong" });
     const hit = el("rect", { x: 0, y: y - 4, width: W, height: bh + 8, fill: "transparent" }, svg);
-    hit.addEventListener("mousemove", (e) => showTip(e, `<b>${it.name}</b><br>RTO ${fmtS(it.v)} · 목표 30분의 ${(it.v / 1800 * 100).toFixed(1)}%`));
+    hit.addEventListener("mousemove", (e) => showTip(e, `<b>${it.name}</b><br>RTO ${fmtS(it.v)}, 목표 30분의 ${(it.v / 1800 * 100).toFixed(1)}%`));
     hit.addEventListener("mouseleave", hideTip);
   });
 })();
 
 // ── RPO 표 ──
-document.getElementById("rpo").innerHTML = `<tr><th>시연</th><th>75초 전 (old)</th><th>직전 (new)</th></tr>` +
-  DATA.drills.map((d) => `<tr><td>${d.summary.scenario === "az" ? "AZ 장애" : "core 장애"}${d.result === "pass" ? "" : " <span class=muted>(결함 ①)</span>"}<br><span class="muted">${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at)}</span></td><td>${d.summary.canary_old_survived ? badge("good", "생존") : badge("bad", "유실")}</td><td>${d.summary.canary_new_survived ? badge("good", "생존") : badge("part", "유실 · 허용")}</td></tr>`).join("");
+document.getElementById("rpo").innerHTML = `<tr><th>시연</th><th>기존 회원<br><span class=muted>75초 전 가입</span></th><th>직전 가입 회원<br><span class=muted>장애 바로 전 가입</span></th></tr>` +
+  DATA.drills.map((d) => `<tr><td>${d.summary.scenario === "az" ? "AZ 장애" : "core 장애"}${d.result === "pass" ? "" : " <span class=muted>(결함 ①)</span>"}<br><span class="muted">${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at)}</span></td><td>${d.summary.canary_old_survived ? badge("good", "생존") : badge("bad", "유실")}</td><td>${d.summary.canary_new_survived ? badge("good", "생존") : badge("part", "유실(허용)")}</td></tr>`).join("");
 
 // ── 부하: 공통 시간축 차트 ──
 const LD = DATA.load;
@@ -345,7 +345,7 @@ timeChart("bots", { H: 150, series: [
 const TEST_KO = { smoke: "스모크", load: "부하", "drill-core": "장애: core", "drill-az": "장애: AZ", snapshot: "스냅샷" };
 document.getElementById("runs").innerHTML = `<tr><th>시작 (KST)</th><th>종류</th><th>단계</th><th>결과</th><th class="num">걸린 시간</th><th>run_id</th></tr>` +
   DATA.runs.map((r) => `<tr><td>${KST(r.started_at)}</td><td>${TEST_KO[r.test] ?? r.test}</td><td>${r.stage}</td><td>${r.result === "pass" ? badge("good", "통과") : r.result === "fail" ? badge("bad", "실패") : badge("part", r.result === "aborted" ? "중단" : r.result)}</td><td class="num">${r.duration_ms ? fmtS(r.duration_ms / 1000) : "-"}</td><td><code>${r.run_id}</code></td></tr>`).join("");
-document.getElementById("gen").textContent = `생성: ${KST(DATA.generated_at)} · infra/test/report.py`;
+document.getElementById("gen").textContent = `생성: ${KST(DATA.generated_at)}, infra/test/report.py`;
 </script>
 </body>
 </html>
