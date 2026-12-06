@@ -63,6 +63,16 @@ variable "game_session_scaling" {
   default     = { min = 1, max = 8, target_cpu = 60 }
 }
 
+variable "pg_backup_generation" {
+  description = <<-EOT
+    Postgres 백업 계보의 이름(S3 경로 pg/<세대>). 한 경로에는 한 DB 의 베이스 백업·WAL 만 있어야 한다.
+    의도적으로 새 DB 로 시작할 때(또는 경로가 오염됐을 때) 세대를 올린다. 옛 세대는 지우지 않으면 그대로 남는다.
+      g1(=pg/ 바로 아래): 2026-12-06 AZ 장애 시연 중 빈 DB 가 섞여 폐기
+  EOT
+  type        = string
+  default     = "g2"
+}
+
 variable "game_session_peak" {
   description = <<-EOT
     피크 시간대(기본: 평일 18~24시 KST)에 game-session 최소 태스크(샤드) 수를 미리 올려 둔다.

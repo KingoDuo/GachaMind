@@ -48,9 +48,15 @@ set_asg() { # name min max desired
     --min-size "$2" --max-size "$3" --desired-capacity "$4"
 }
 
+# 지금 postgres 태스크 정의가 쓰는 백업 경로(버킷 아래). s3://<버킷>/<경로>
+pg_prefix() {
+  aws ecs describe-task-definition --region "$REGION" --task-definition gachamind-postgres \
+    --query 'taskDefinition.containerDefinitions[0].environment[?name==`WALG_S3_PREFIX`]|[0].value' --output text | sed "s|^s3://$BUCKET/||"
+}
+
 # 가장 최근 WAL 이 S3 에 올라간 시각(UTC)
 last_wal() {
-  aws s3api list-objects-v2 --region "$REGION" --bucket "$BUCKET" --prefix pg/wal_005/ \
+  aws s3api list-objects-v2 --region "$REGION" --bucket "$BUCKET" --prefix "$(pg_prefix)/wal_005/" \
     --query 'sort_by(Contents,&LastModified)[-1].LastModified' --output text 2>/dev/null || echo "None"
 }
 
@@ -132,9 +138,9 @@ status() {
   # shellcheck disable=SC2086
   aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --services $names \
     --query 'services[].{name:serviceName,desired:desiredCount,running:runningCount,rollout:deployments[0].rolloutState}' --output table
-  echo "── Postgres 백업 (s3://$BUCKET/pg)"
+  echo "── Postgres 백업 (s3://$BUCKET/$(pg_prefix))"
   echo "  최근 WAL: $(last_wal)"
-  aws s3api list-objects-v2 --region "$REGION" --bucket "$BUCKET" --prefix pg/basebackups_005/ --delimiter / \
+  aws s3api list-objects-v2 --region "$REGION" --bucket "$BUCKET" --prefix "$(pg_prefix)/basebackups_005/" --delimiter / \
     --query 'CommonPrefixes[].Prefix' --output text 2>/dev/null | tr '\t' '\n' | tail -3 | sed 's/^/  베이스: /' || true
 }
 

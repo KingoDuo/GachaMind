@@ -66,7 +66,11 @@ resource "aws_instance" "nat" {
   user_data                   = <<-EOT
     #!/bin/bash
     set -eux
-    dnf install -y iptables-nft
+    # t4g.nano(메모리 0.5GB)에선 dnf 가 메모리 부족으로 죽는다(OOM Killed). 설치 동안만 스왑 512MB 를 붙인다.
+    dd if=/dev/zero of=/swapfile bs=1M count=512
+    chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+    for i in 1 2 3; do dnf install -y --setopt=install_weak_deps=False iptables-nft && break; sleep 5; done
+    swapoff /swapfile && rm -f /swapfile
     cat > /usr/local/sbin/gachamind-nat.sh <<'SH'
     #!/bin/bash
     set -eu

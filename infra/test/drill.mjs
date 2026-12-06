@@ -11,7 +11,10 @@
 //         인스턴스를 전부 종료하고, 그 AZ 의 NAT 도 정지. 끝나면 서브넷·NAT 를 원래대로 돌린다(--no-restore 로 생략).
 //
 // 측정
-//   probe   1초마다 세 경로를 찌른다: web(/api/health) · 매칭(/api/rooms: matchmaking+redis) · 회원(/api/leaderboard: user+postgres)
+//   probe   1초마다 네 경로를 찌른다: web(/api/health) · 매칭(/api/rooms: matchmaking+redis)
+//           · 회원(/api/leaderboard: user+postgres) · 로그인(카나리 old 로 실제 로그인 = 데이터까지 돌아왔는지)
+//           복구 판정(RTO)은 "로그인" 기준이다. leaderboard 는 빈 DB 에서도 200 일 수 있어 데이터 복구를 보장하지 못한다
+//           (2026-12-06 AZ 시연에서 빈 DB 를 복구로 오판했다).
 //   카나리  장애 75초 전에 가입한 회원(old)과 장애 직전에 가입한 회원(new). 복구 후 로그인이 되는지로 데이터 손실을 본다.
 //           old 는 반드시 살아야 하고(아카이브 주기 60초 경과), new 는 잃을 수 있다(B2: ≤60초 손실 허용).
 //   요약    경로별 실패 probe 수와 최장 연속 실패(초), 회원 경로 복구 시간(RTO), 카나리 생존, core AZ 이동
@@ -42,15 +45,15 @@ async function aws(...a) {
 
 // ── probe ──
 const PROBES = { web: "/api/health", match: "/api/rooms", member: "/api/leaderboard" };
-const probeLog = { web: [], match: [], member: [] }; // { t, ok }
+const probeLog = { web: [], match: [], member: [], login: [] }; // { t, ok }
 let probing = true;
-async function probeLoop(name, path) {
+async function probeLoop(name, path, init = {}) {
   while (probing) {
     const started = performance.now();
     let status = 0;
     let error = null;
     try {
-      const res = await fetch(target + path, { signal: AbortSignal.timeout(3000) });
+      const res = await fetch(target + path, { ...init, signal: AbortSignal.timeout(3000) });
       status = res.status;
       await res.arrayBuffer();
     } catch (err) {
@@ -118,6 +121,11 @@ log(`core ${coreBefore.InstanceId} in ${coreAzBefore}`);
 const probes = Object.entries(PROBES).map(([n, p]) => probeLoop(n, p));
 
 await signup(oldUser);
+probes.push(probeLoop("login", "/api/auth/login", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ username: oldUser, password: "drill-pw" }),
+}));
 log(`canary old=${oldUser} 가입. WAL 아카이브 주기(60초)가 지나도록 75초 대기`);
 await sleep(75_000);
 await signup(newUser);
@@ -159,14 +167,14 @@ if (scenario === "core") {
 }
 run.event("aws_snapshot", { phase: "after-fault", ...(await snapshotAws()) });
 
-// 회원 경로가 STABLE_SECONDS 연속 성공할 때까지
+// 로그인(데이터 포함)이 STABLE_SECONDS 연속 성공할 때까지
 let recoveredAt = null;
 const deadline = Date.now() + RECOVERY_TIMEOUT_MS;
 let lastReport = 0;
 while (Date.now() < deadline) {
   await sleep(1000);
-  const tail = probeLog.member.filter((p) => p.t > faultAt).slice(-STABLE_SECONDS);
-  const sawFailure = probeLog.member.some((p) => p.t > faultAt && !p.ok);
+  const tail = probeLog.login.filter((p) => p.t > faultAt).slice(-STABLE_SECONDS);
+  const sawFailure = probeLog.login.some((p) => p.t > faultAt && !p.ok);
   if (tail.length === STABLE_SECONDS && tail.every((p) => p.ok) && (sawFailure || run.elapsed() - faultAt > 120_000)) {
     recoveredAt = tail[0].t;
     break;
@@ -174,10 +182,10 @@ while (Date.now() < deadline) {
   if (run.elapsed() - lastReport > 30_000) {
     lastReport = run.elapsed();
     const last = (n) => (probeLog[n].at(-1)?.ok ? "ok" : "FAIL");
-    log(`web=${last("web")} match=${last("match")} member=${last("member")}`);
+    log(`web=${last("web")} match=${last("match")} member=${last("member")} login=${last("login")}`);
   }
 }
-log(recoveredAt ? `회원 경로 복구` : `복구 시간 초과`);
+log(recoveredAt ? `로그인(데이터 포함) 복구` : `복구 시간 초과`);
 await sleep(5000);
 probing = false;
 await Promise.all(probes);
@@ -213,17 +221,18 @@ const summary = {
   scenario,
   core_az_before: coreAzBefore,
   core_az_after: coreAzAfter,
-  rto_member_s: recoveredAt ? Math.round((recoveredAt - faultAt) / 1000) : null,
+  rto_login_s: recoveredAt ? Math.round((recoveredAt - faultAt) / 1000) : null,
   web: outage("web"),
   match: outage("match"),
   member: outage("member"),
+  login: outage("login"),
   canary_old_survived: oldOk,
   canary_new_survived: newOk,
 };
 // 통과 조건: 복구됨(C2: 30분 이내) + 75초 전 데이터 생존(B2). az 시나리오는 web 이 거의 안 끊겨야 한다(A2).
 const pass =
   recoveredAt !== null &&
-  summary.rto_member_s <= 30 * 60 &&
+  summary.rto_login_s <= 30 * 60 &&
   oldOk &&
   (scenario !== "az" || summary.web.longest_gap_s <= 30);
 run.finish(pass ? "pass" : "fail", summary);

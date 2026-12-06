@@ -115,7 +115,7 @@ locals {
         env = {
           POSTGRES_USER  = "gachamind"
           POSTGRES_DB    = "gachamind"
-          WALG_S3_PREFIX = "s3://${aws_s3_bucket.pg_backup.bucket}/pg"
+          WALG_S3_PREFIX = "s3://${aws_s3_bucket.pg_backup.bucket}/pg/${var.pg_backup_generation}"
           AWS_REGION     = var.region
         }
         secrets   = { POSTGRES_PASSWORD = aws_ssm_parameter.postgres_password.arn }
