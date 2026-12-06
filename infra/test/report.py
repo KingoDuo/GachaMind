@@ -56,7 +56,7 @@ def main():
         "cpu": [[round((datetime.datetime.fromisoformat(e["at"]) - start).total_seconds()), round(e["avg"], 1), round(e["max"], 1)]
                 for e in ev if e["kind"] == "cw_metric"],
         "ticks": [[round(e["t_ms"] / 1000), e["connected"], e["recv"]] for e in ev if e["kind"] == "load_tick"],
-        "rooms": [[round(e["t_ms"] / 1000), e["index"]] for e in ev if e["kind"] == "room"],
+        "rooms": [[round(e["t_ms"] / 1000), e["index"], e["shard"]] for e in ev if e["kind"] == "room"],
         "stopped": next(round(e["t_ms"] / 1000) for e in ev if e["kind"] == "load_stopped"),
     }
 

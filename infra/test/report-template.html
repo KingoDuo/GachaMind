@@ -9,7 +9,8 @@
   color-scheme: light;
   --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
-  --series-1: #257de0; --series-2: #f47230;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2;
+  --seq-1: #84b9f3; --seq-2: #257de0; --seq-3: #0f4a96;
   --good: #0aac23; --good-text: #006c10; --warning: #fbb315; --critical: #dc3c3d;
   --critical-wash: rgba(220,60,61,0.10); --good-wash: rgba(10,172,35,0.10); --warning-wash: rgba(251,179,21,0.16);
 }
@@ -18,7 +19,8 @@
     color-scheme: dark;
     --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
     --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
-    --series-1: #338ced; --series-2: #e76624; --good-text: #53c556;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef;
+    --seq-1: #1757ac; --seq-2: #338ced; --seq-3: #9dc8f7; --good-text: #53c556;
   }
 }
 * { box-sizing: border-box; }
@@ -48,6 +50,7 @@ code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: 
 .badge .i { font-size: 11px; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--text-secondary); margin: 6px 0 2px; }
 .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--sw); }
+.legend span.nosw::before { display: none; }
 .legend span.line::before { height: 3px; border-radius: 2px; vertical-align: 3px; }
 .legend span.dash::before { height: 0; border-top: 2px dashed var(--sw); background: none; vertical-align: 3px; }
 svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -68,6 +71,11 @@ svg text.strong { fill: var(--text-primary); font-weight: 600; }
 ul.plain { margin: 6px 0 0; padding-left: 18px; }
 #tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); box-shadow: 0 4px 16px rgba(0,0,0,0.12); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; line-height: 1.45; display: none; white-space: nowrap; }
 #tip .t { color: var(--text-secondary); }
+.events { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 14px; font-size: 13px; margin-top: 10px; }
+.events .n { font-weight: 700; }
+.events .tm { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.callout { background: var(--warning-wash); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 12px; }
+.panel-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); margin: 10px 0 0; }
 details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
 </style>
 </head>
@@ -104,21 +112,44 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
 
   <h2>부하 테스트: 몰리면 늘어나는가 (E2)</h2>
   <p class="sub" id="loadsub"></p>
+
   <div class="card">
-    <h3>game-session CPU 사용률 (CloudWatch, 1분)</h3>
-    <div class="legend"><span class="line" style="--sw: var(--series-1)">평균</span><span class="line" style="--sw: var(--series-2)">최대</span><span class="dash" style="--sw: var(--text-secondary)">스케일아웃 목표 60%</span></div>
-    <div id="cpu"></div>
-    <p class="muted" style="font-size:12.5px;margin:6px 0 0">13분 뒤 평균이 떨어진 것은 부하가 줄어서가 아니라, 새로 뜬 빈 샤드까지 평균에 들어갔기 때문이다. 방은 만들어진 샤드에 남으므로 부하는 계속 첫 샤드에 있었다(최대값). CPU 목표 추적은 60% 를 넘긴 뒤 새 샤드가 실제로 뜨기까지 약 6분 30초가 걸렸다 — 예측 가능한 피크를 스케줄로 미리 늘리는 이유다.</p>
+    <h3>① 한눈에: 봇 → 부하 → 샤드 (같은 시간축, 연동)</h3>
+    <p class="sub" style="margin-bottom:0">세 패널은 시간축을 공유한다. 아무 패널에나 마우스를 올리면 그 시점의 값이 한꺼번에 보인다. 세로 점선의 번호는 아래 사건 목록과 같다.</p>
+    <div class="panel-title">접속한 봇</div><div id="p-bots"></div>
+    <div class="panel-title">game-session CPU 사용률</div>
+    <div class="legend"><span class="line" style="--sw: var(--series-2)">평균 (모든 샤드)</span><span class="line" style="--sw: var(--series-4)">최대 (가장 바쁜 샤드)</span><span class="dash" style="--sw: var(--text-secondary)">스케일아웃 기준 60%</span></div>
+    <div id="p-cpu"></div>
+    <div class="panel-title">용량</div>
+    <div class="legend"><span class="line" style="--sw: var(--series-3)">샤드 실행 중</span><span class="dash" style="--sw: var(--series-3)">샤드 목표</span><span class="line" style="--sw: var(--series-5)">app 인스턴스</span></div>
+    <div id="p-cap"></div>
+    <div class="events" id="events"></div>
   </div>
+
   <div class="card">
-    <h3>game-session 샤드(태스크) 수</h3>
-    <div class="legend"><span class="line" style="--sw: var(--series-1)">실행 중(running)</span><span class="dash" style="--sw: var(--series-2)">목표(desired)</span></div>
-    <div id="shards"></div>
+    <h3>② 겹쳐 보기: 각 지표를 자기 최댓값 대비 % 로</h3>
+    <p class="sub" style="margin-bottom:0">단위가 다른 값을 한 축에 놓으려고 각자의 최댓값을 100% 로 맞췄다. 높이가 아니라 <b>오르내리는 순서와 시점</b>을 보는 차트다.</p>
+    <div class="legend" id="idx-legend"></div>
+    <div id="p-idx"></div>
   </div>
-  <div class="card">
-    <h3>접속한 봇 수</h3>
-    <div id="bots"></div>
+
+  <div class="two">
+    <div class="card">
+      <h3>③ 봇 수와 CPU: 샤드가 늘면 무엇이 바뀌나</h3>
+      <p class="sub" style="margin-bottom:0">1분마다 한 점. 색은 그때 실행 중인 샤드 수이고, 채운 점은 평균, 빈 점은 가장 바쁜 샤드다. 회색 선은 시간 순서다.</p>
+      <div class="legend" id="scatter-legend"></div>
+      <div id="p-scatter"></div>
+    </div>
+    <div class="card">
+      <h3>④ 샤드 하나가 감당하는 접속 수</h3>
+      <p class="sub" style="margin-bottom:0">평균은 전체 봇을 실행 중인 샤드 수로 나눈 값이고, 가장 바쁜 샤드는 방이 실제로 배정된 샤드 기준이다.</p>
+      <div class="legend"><span class="line" style="--sw: var(--series-6)">샤드 평균</span><span class="line" style="--sw: var(--series-7)">가장 바쁜 샤드</span><span class="dash" style="--sw: var(--text-secondary)">샤드당 접속 기준 200 (matchmaking binpack)</span></div>
+      <div id="p-per"></div>
+    </div>
   </div>
+  <div class="callout" id="load-callout"></div>
+
+  <details class="card"><summary>표로 보기 (1분 간격)</summary><table id="load-table" style="margin-top:8px"></table></details>
 
   <h2>기능 스모크: 단계별 응답 시간</h2>
   <p class="sub" id="smokesub"></p>
@@ -267,54 +298,183 @@ DATA.drills.forEach((d, i) => {
 document.getElementById("rpo").innerHTML = `<tr><th>시연</th><th>기존 회원<br><span class=muted>75초 전 가입</span></th><th>직전 가입 회원<br><span class=muted>장애 바로 전 가입</span></th></tr>` +
   DATA.drills.map((d) => `<tr><td>${d.summary.scenario === "az" ? "AZ 장애" : "core 장애"}${d.result === "pass" ? "" : " <span class=muted>(결함 ①)</span>"}<br><span class="muted">${KST(DATA.runs.find((r) => r.run_id === d.run_id).started_at)}</span></td><td>${d.summary.canary_old_survived ? badge("good", "생존") : badge("bad", "유실")}</td><td>${d.summary.canary_new_survived ? badge("good", "생존") : badge("part", "유실(허용)")}</td></tr>`).join("");
 
-// ── 부하: 공통 시간축 차트 ──
+// ── 부하: 데이터 결합 ──
+// 원시 데이터의 주기가 서로 다르다: 봇 수 10초, AWS 용량 30초, CloudWatch CPU 1분.
+// 10초 격자 하나로 맞춘다. 계단형 값(봇, 샤드, 인스턴스)은 직전 값을 유지하고, CPU 는 1분 평균을 그 분의 가운데에 두고 선형 보간한다.
 const LD = DATA.load;
+const BOTS_PER_ROOM = LD.params.bots;
 const rampEnd = Math.max(...LD.rooms.map((r) => r[0]));
 const tEnd = Math.max(...LD.ticks.map((t) => t[0]), ...LD.scale.map((s) => s[0]));
-document.getElementById("loadsub").innerHTML = `방 ${LD.params.rooms}개 × 봇 ${LD.params.bots}명을 ${LD.params.ramp_minutes}분에 걸쳐 만들고, 출제자가 초당 ${LD.params.rate}번 그림 조각(점 ${LD.params.points}개)을 보냈다. ${LD.params.minutes}분 뒤 봇을 모두 끊고 ${LD.params.cooldown}분 더 관찰했다. 세 차트는 같은 시간축이다.`;
-function timeChart(id, { series, yMax, yTicks, yFmt, threshold, H = 200, steps = false }) {
-  const W = 960, L = 46, R = 16, T = 10, B = 26;
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, document.getElementById(id));
-  const x = lin(0, tEnd, L, W - R), y = lin(0, yMax, H - B, T);
-  const gg = el("g", { class: "grid" }, svg);
-  for (const v of yTicks) { el("line", { x1: L, x2: W - R, y1: y(v), y2: y(v) }, gg); txt(svg, L - 6, y(v) + 4, yFmt(v), { "text-anchor": "end" }); }
-  for (let t = 0; t <= tEnd; t += 120) txt(svg, x(t), H - 8, fmtMin(t), { "text-anchor": "middle" });
-  const mk = (t, label) => { el("line", { x1: x(t), x2: x(t), y1: T, y2: H - B, stroke: css("--axis"), "stroke-dasharray": "2 3" }, svg); txt(svg, x(t) + 4, T + 10, label); };
-  mk(rampEnd, "방 생성 끝"); mk(LD.stopped, "부하 종료");
-  el("line", { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: css("--axis") }, svg);
-  if (threshold != null) { el("line", { x1: L, x2: W - R, y1: y(threshold), y2: y(threshold), stroke: css("--text-secondary"), "stroke-dasharray": "5 4", "stroke-width": 1.5 }, svg); }
-  for (const s of series) {
-    let d = "";
-    s.pts.forEach(([t, v], i) => { if (v == null) return; const px = x(t), py = y(v); if (!d) d = `M${px},${py}`; else if (steps) d += ` H${px} V${py}`; else d += ` L${px},${py}`; });
-    if (steps && s.pts.length) d += ` H${x(tEnd)}`;
-    el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-dasharray": s.dash || "" }, svg);
-  }
-  const cross = el("line", { y1: T, y2: H - B, stroke: css("--text-secondary"), "stroke-width": 1, visibility: "hidden" }, svg);
-  const hit = el("rect", { x: L, y: T, width: W - R - L, height: H - B - T, fill: "transparent" }, svg);
-  hit.addEventListener("mousemove", (e) => {
-    const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const sp = p.matrixTransform(svg.getScreenCTM().inverse());
-    const t = x.inv(sp.x);
-    cross.setAttribute("x1", sp.x); cross.setAttribute("x2", sp.x); cross.setAttribute("visibility", "visible");
-    const lines = series.map((s) => {
-      let best = null;
-      for (const q of s.pts) { if (q[1] == null) continue; if (steps ? q[0] <= t : true) { if (!best || (steps ? q[0] > best[0] : Math.abs(q[0] - t) < Math.abs(best[0] - t))) best = q; } }
-      return best ? `<span style="color:${s.color}">●</span> ${s.name}: <b>${yFmt(best[1])}</b>` : "";
-    });
-    showTip(e, `<span class="t">시작 후 ${fmtS(Math.max(0, t))}</span><br>${lines.join("<br>")}`);
-  });
-  hit.addEventListener("mouseleave", () => { hideTip(); cross.setAttribute("visibility", "hidden"); });
+const cpuPts = LD.cpu.map((c) => [Math.max(0, c[0] + 30), c[1], c[2]]);
+function stepAt(pts, t, i, before = null) { let v = before; for (const p of pts) { if (p[0] <= t) v = p[i]; else break; } return v; }
+function interp(pts, t, i) {
+  if (!pts.length) return null;
+  if (t <= pts[0][0]) return pts[0][i];
+  for (let k = 1; k < pts.length; k += 1) if (t <= pts[k][0]) { const [a, b] = [pts[k - 1], pts[k]]; return a[i] + ((t - a[0]) / (b[0] - a[0])) * (b[i] - a[i]); }
+  return pts[pts.length - 1][i];
 }
-timeChart("cpu", { series: [
-  { name: "평균", color: css("--series-1"), pts: LD.cpu.map((c) => [Math.max(0, c[0] + 30), c[1]]) },
-  { name: "최대", color: css("--series-2"), pts: LD.cpu.map((c) => [Math.max(0, c[0] + 30), c[2]]) },
-], yMax: 100, yTicks: [0, 20, 40, 60, 80, 100], yFmt: (v) => `${Math.round(v)}%`, threshold: 60 });
-timeChart("shards", { steps: true, H: 150, series: [
-  { name: "실행 중", color: css("--series-1"), pts: LD.scale.map((s) => [s[0], s[2]]) },
-  { name: "목표", color: css("--series-2"), dash: "6 4", pts: LD.scale.map((s) => [s[0], s[1]]) },
-], yMax: Math.max(4, shardMax + 1), yTicks: [0, 1, 2, 3, 4], yFmt: (v) => `${Math.round(v)}개` });
-timeChart("bots", { H: 150, series: [
-  { name: "접속 봇", color: css("--series-1"), pts: LD.ticks.map((t) => [t[0], t[1]]) },
-], yMax: 350, yTicks: [0, 100, 200, 300], yFmt: (v) => `${Math.round(v)}명` });
+// 가장 바쁜 샤드의 접속 수: 방마다 만들어진 샤드가 기록돼 있다. 부하가 끝나면 0.
+const shardIds = [...new Set(LD.rooms.map((r) => r[2]))];
+function busiestAt(t) {
+  if (t >= LD.stopped) return 0;
+  const per = {};
+  for (const [rt, , sh] of LD.rooms) if (rt <= t) per[sh] = (per[sh] || 0) + BOTS_PER_ROOM;
+  return Math.max(0, ...Object.values(per));
+}
+const TL = [];
+for (let t = 0; t <= tEnd; t += 10) {
+  const running = stepAt(LD.scale, t, 2, LD.scale[0][2]);
+  const bots = stepAt(LD.ticks, t, 1, 0);
+  TL.push({ t, bots, cpuAvg: interp(cpuPts, t, 1), cpuMax: interp(cpuPts, t, 2), desired: stepAt(LD.scale, t, 1, LD.scale[0][1]), running, inst: stepAt(LD.scale, t, 3, LD.scale[0][3]), perAvg: running ? bots / running : null, busiest: busiestAt(t) });
+}
+const at = (t) => TL.reduce((b, p) => (Math.abs(p.t - t) < Math.abs(b.t - t) ? p : b), TL[0]);
+
+// 사건: 데이터에서 찾는다
+const firstT = (pred) => { const p = TL.find(pred); return p ? p.t : null; };
+const firstScale = (i, v) => { const s = LD.scale.find((x) => x[i] >= v); return s ? s[0] : null; };
+const EV = [
+  { t: firstT((p) => p.cpuAvg >= 60), label: "CPU 평균이 60% 를 넘음" },
+  { t: rampEnd, label: `방 ${LD.params.rooms}개 생성 끝 (봇 ${LD.params.rooms * BOTS_PER_ROOM}명)` },
+  { t: firstScale(1, 2), label: "샤드 목표 1 → 2 (자동 확장 결정)" },
+  { t: firstScale(2, 2), label: "샤드 2개 실행" },
+  { t: firstScale(1, 3), label: "샤드 목표 2 → 3" },
+  { t: LD.stopped, label: "부하 종료 (봇 모두 끊음)" },
+  { t: firstScale(2, 3), label: "샤드 3개 실행" },
+].filter((e) => e.t != null).sort((a, b) => a.t - b.t).map((e, i) => ({ ...e, n: i + 1 }));
+const evCpu = EV.find((e) => e.label.startsWith("CPU")), evRun2 = EV.find((e) => e.label === "샤드 2개 실행"), evDes2 = EV.find((e) => e.label.startsWith("샤드 목표 1"));
+
+document.getElementById("loadsub").innerHTML = `방 ${LD.params.rooms}개 × 봇 ${LD.params.bots}명을 ${LD.params.ramp_minutes}분에 걸쳐 만들고, 출제자가 초당 ${LD.params.rate}번 그림 조각(점 ${LD.params.points}개)을 보냈다. ${LD.params.minutes}분 뒤 봇을 모두 끊고 ${LD.params.cooldown}분 더 관찰했다. 원시 데이터의 주기(봇 10초, 용량 30초, CPU 1분)를 10초 격자로 맞춰 그렸다.`;
+
+// ── 공통: 시간축 패널 ──
+const W = 960, PL = 52, PR = 20;
+const xT = lin(0, tEnd, PL, W - PR);
+const SYNC = [];
+function svgPoint(svg, e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+function tooltipAt(t) {
+  const p = at(t);
+  const f = (v, u = "") => (v == null ? "-" : `${Math.round(v)}${u}`);
+  return `<span class="t">시작 후 ${fmtS(p.t)}</span><br>` +
+    `<span style="color:${css("--series-1")}">●</span> 접속 봇 <b>${f(p.bots, "명")}</b><br>` +
+    `<span style="color:${css("--series-2")}">●</span> CPU 평균 <b>${f(p.cpuAvg, "%")}</b> <span style="color:${css("--series-4")}">●</span> 최대 <b>${f(p.cpuMax, "%")}</b><br>` +
+    `<span style="color:${css("--series-3")}">●</span> 샤드 실행 <b>${p.running}</b> / 목표 ${p.desired} <span style="color:${css("--series-5")}">●</span> 인스턴스 <b>${p.inst}</b>`;
+}
+function panel(id, { H, yMax, yTicks, yFmt, lines, threshold, eventLabels = false }) {
+  const T = eventLabels ? 18 : 8, B = 22;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}` }, document.getElementById(id));
+  const y = lin(0, yMax, H - B, T);
+  const gg = el("g", { class: "grid" }, svg);
+  for (const v of yTicks) { el("line", { x1: PL, x2: W - PR, y1: y(v), y2: y(v) }, gg); txt(svg, PL - 6, y(v) + 4, yFmt(v), { "text-anchor": "end" }); }
+  for (let t = 0; t <= tEnd; t += 120) txt(svg, xT(t), H - 6, fmtMin(t), { "text-anchor": "middle" });
+  for (const e of EV) {
+    el("line", { x1: xT(e.t), x2: xT(e.t), y1: T - (eventLabels ? 4 : 0), y2: H - B, stroke: css("--axis"), "stroke-dasharray": "2 3" }, svg);
+    if (eventLabels) txt(svg, xT(e.t), 11, String(e.n), { class: "strong", "text-anchor": "middle" });
+  }
+  el("line", { x1: PL, x2: W - PR, y1: y(0), y2: y(0), stroke: css("--axis") }, svg);
+  if (threshold) { el("line", { x1: PL, x2: W - PR, y1: y(threshold.v), y2: y(threshold.v), stroke: css("--text-secondary"), "stroke-dasharray": "5 4", "stroke-width": 1.5 }, svg); }
+  for (const ln of lines) {
+    let d = "";
+    for (const p of TL) { const v = ln.v(p); if (v == null) continue; const px = xT(p.t), py = y(v); d += d ? (ln.step ? ` H${px} V${py}` : ` L${px},${py}`) : `M${px},${py}`; }
+    el("path", { d, fill: "none", stroke: css(ln.color), "stroke-width": 2, "stroke-linejoin": "round", "stroke-dasharray": ln.dash || "" }, svg);
+    if (ln.label) { const p = at(ln.label.t); txt(svg, xT(p.t) + 6, y(ln.v(p)) + (ln.label.dy ?? -6), ln.label.text, { class: "strong" }); }
+  }
+  const cross = el("line", { y1: T, y2: H - B, stroke: css("--text-secondary"), visibility: "hidden" }, svg);
+  const hit = el("rect", { x: PL, y: 0, width: W - PR - PL, height: H - B, fill: "transparent" }, svg);
+  SYNC.push(cross);
+  hit.addEventListener("mousemove", (e) => {
+    const t = Math.max(0, Math.min(tEnd, xT.inv(svgPoint(svg, e).x)));
+    for (const c of SYNC) { c.setAttribute("x1", xT(t)); c.setAttribute("x2", xT(t)); c.setAttribute("visibility", "visible"); }
+    showTip(e, tooltipAt(t));
+  });
+  hit.addEventListener("mouseleave", () => { hideTip(); for (const c of SYNC) c.setAttribute("visibility", "hidden"); });
+  return { svg, y };
+}
+
+// ① 연동 패널
+panel("p-bots", { H: 120, yMax: 350, yTicks: [0, 100, 200, 300], yFmt: (v) => `${v}명`, eventLabels: true,
+  lines: [{ v: (p) => p.bots, color: "--series-1", label: { t: 300, text: "접속 봇" } }] });
+panel("p-cpu", { H: 150, yMax: 100, yTicks: [0, 20, 40, 60, 80, 100], yFmt: (v) => `${v}%`, threshold: { v: 60 },
+  lines: [
+    { v: (p) => p.cpuAvg, color: "--series-2", label: { t: 900, text: "평균", dy: 16 } },
+    { v: (p) => p.cpuMax, color: "--series-4", label: { t: 840, text: "최대 (가장 바쁜 샤드)" } },
+  ] });
+panel("p-cap", { H: 120, yMax: 4, yTicks: [0, 1, 2, 3, 4], yFmt: (v) => `${v}`,
+  lines: [
+    { v: (p) => p.desired, color: "--series-3", step: true, dash: "6 4" },
+    { v: (p) => p.running, color: "--series-3", step: true, label: { t: 1080, text: "샤드 실행 중" } },
+    { v: (p) => p.inst, color: "--series-5", step: true, label: { t: 300, text: "app 인스턴스", dy: -6 } },
+  ] });
+document.getElementById("events").innerHTML = EV.map((e) => `<span class="n">${e.n}</span><span class="tm">${fmtS(e.t)}</span><span>${e.label}</span>`).join("") +
+  (evCpu && evRun2 ? `<span></span><span></span><span class="muted">CPU 가 기준을 넘고 자동 확장이 결정되기까지 <b>${fmtS(evDes2.t - evCpu.t)}</b>, 새 샤드가 실제로 뜨기까지 <b>${fmtS(evRun2.t - evCpu.t)}</b></span>` : "");
+
+// ② 지수화 겹침
+(() => {
+  const S = [
+    { key: "bots", name: "접속 봇", color: "--series-1", lt: 240 },
+    { key: "cpuAvg", name: "CPU 평균", color: "--series-2", lt: 870 },
+    { key: "running", name: "샤드 실행 중", color: "--series-3", lt: 1150, step: true },
+    { key: "cpuMax", name: "CPU 최대", color: "--series-4", lt: 600 },
+  ];
+  for (const s of S) s.max = Math.max(...TL.map((p) => p[s.key] ?? 0));
+  document.getElementById("idx-legend").innerHTML = S.map((s) => `<span class="line" style="--sw: var(${s.color})">${s.name} (100% = ${Math.round(s.max)}${s.key.startsWith("cpu") ? "%" : s.key === "bots" ? "명" : "개"})</span>`).join("");
+  panel("p-idx", { H: 230, yMax: 110, yTicks: [0, 25, 50, 75, 100], yFmt: (v) => `${v}%`, eventLabels: true,
+    lines: S.map((s) => ({ v: (p) => (p[s.key] == null ? null : (p[s.key] / s.max) * 100), color: s.color, step: s.step, label: { t: s.lt, text: s.name } })) });
+})();
+
+// ③ 산점도: 봇 수 × CPU, 색 = 실행 중 샤드 수
+(() => {
+  const Wd = 470, L = 44, R = 14, T = 10, B = 30, H = 260;
+  const svg = el("svg", { viewBox: `0 0 ${Wd} ${H}` }, document.getElementById("p-scatter"));
+  const x = lin(0, 350, L, Wd - R), y = lin(0, 100, H - B, T);
+  const gg = el("g", { class: "grid" }, svg);
+  for (const v of [0, 20, 40, 60, 80, 100]) { el("line", { x1: L, x2: Wd - R, y1: y(v), y2: y(v) }, gg); txt(svg, L - 6, y(v) + 4, `${v}%`, { "text-anchor": "end" }); }
+  for (const v of [0, 100, 200, 300]) txt(svg, x(v), H - 14, `${v}명`, { "text-anchor": "middle" });
+  txt(svg, Wd - R, H - 2, "접속 봇 →", { "text-anchor": "end" });
+  const pts = cpuPts.filter((c) => c[0] < LD.stopped).map(([t, avg, mx]) => { const p = at(t); return { t, avg, mx, bots: p.bots, sh: p.running }; });
+  const seq = (n) => css(n >= 3 ? "--seq-3" : n === 2 ? "--seq-2" : "--seq-1");
+  const present = [...new Set(pts.map((p) => p.sh))].sort();
+  document.getElementById("scatter-legend").innerHTML = present.map((n) => `<span style="--sw: var(--seq-${Math.min(n, 3)})">샤드 ${n}개</span>`).join("") +
+    `<span class="nosw">● 채운 점: 평균, ○ 빈 점: 가장 바쁜 샤드</span>`;
+  el("path", { d: pts.map((p, i) => `${i ? "L" : "M"}${x(p.bots)},${y(p.avg)}`).join(" "), fill: "none", stroke: css("--axis"), "stroke-width": 1 }, svg);
+  for (const p of pts) {
+    el("circle", { cx: x(p.bots), cy: y(p.mx), r: 4.5, fill: "none", stroke: seq(p.sh), "stroke-width": 2 }, svg);
+    const c = el("circle", { cx: x(p.bots), cy: y(p.avg), r: 5, fill: seq(p.sh), stroke: css("--surface-1"), "stroke-width": 2 }, svg);
+    const hit = el("circle", { cx: x(p.bots), cy: y(p.avg), r: 10, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (e) => showTip(e, `<span class="t">시작 후 ${fmtS(p.t)}</span><br>접속 봇 <b>${p.bots}명</b>, 샤드 <b>${p.sh}개</b><br>CPU 평균 <b>${Math.round(p.avg)}%</b>, 최대 <b>${Math.round(p.mx)}%</b>`));
+    hit.addEventListener("mouseleave", hideTip);
+  }
+  const last = pts.filter((p) => p.sh >= 2).pop();
+  if (last) txt(svg, x(last.bots) - 8, y(last.avg) + 4, "샤드가 늘자 평균만 내려감", { class: "strong", "text-anchor": "end" });
+})();
+
+// ④ 샤드당 접속 수
+(() => {
+  const Wd = 470, L = 44, R = 14, T = 10, B = 22, H = 260;
+  const svg = el("svg", { viewBox: `0 0 ${Wd} ${H}` }, document.getElementById("p-per"));
+  const x = lin(0, tEnd, L, Wd - R), y = lin(0, 350, H - B, T);
+  const gg = el("g", { class: "grid" }, svg);
+  for (const v of [0, 100, 200, 300]) { el("line", { x1: L, x2: Wd - R, y1: y(v), y2: y(v) }, gg); txt(svg, L - 6, y(v) + 4, `${v}`, { "text-anchor": "end" }); }
+  for (let t = 0; t <= tEnd; t += 240) txt(svg, x(t), H - 6, fmtMin(t), { "text-anchor": "middle" });
+  el("line", { x1: L, x2: Wd - R, y1: y(200), y2: y(200), stroke: css("--text-secondary"), "stroke-dasharray": "5 4", "stroke-width": 1.5 }, svg);
+  const line = (key, color, dy, label, lt) => {
+    el("path", { d: TL.map((p, i) => `${i ? "L" : "M"}${x(p.t)},${y(p[key] ?? 0)}`).join(" "), fill: "none", stroke: css(color), "stroke-width": 2 }, svg);
+    const p = at(lt); txt(svg, x(p.t) + 4, y(p[key]) + dy, label, { class: "strong" });
+  };
+  line("busiest", "--series-7", -8, "가장 바쁜 샤드", 760);
+  line("perAvg", "--series-6", 16, "샤드 평균", 880);
+  const hit = el("rect", { x: L, y: T, width: Wd - R - L, height: H - B - T, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (e) => { const p = at(x.inv(svgPoint(svg, e).x)); showTip(e, `<span class="t">시작 후 ${fmtS(p.t)}</span><br>샤드 평균 <b>${Math.round(p.perAvg ?? 0)}명</b><br>가장 바쁜 샤드 <b>${p.busiest}명</b> (샤드 ${p.running}개)`); });
+  hit.addEventListener("mouseleave", hideTip);
+})();
+
+document.getElementById("load-callout").innerHTML = `<b>읽는 법:</b> 봇이 늘자 CPU 가 올랐고, 기준(60%)을 넘은 뒤 자동 확장으로 샤드가 1 → ${Math.max(...TL.map((p) => p.running))}개가 됐다. 샤드가 늘면서 <b>평균</b> CPU 와 <b>샤드 평균</b> 접속 수는 내려갔지만, <b>가장 바쁜 샤드</b>의 부하는 그대로였다. 방은 처음 만들어진 샤드에 남고 옮겨지지 않기 때문이다(${shardIds.length === 1 ? "이번 실행에서는 방 " + LD.params.rooms + "개가 모두 첫 샤드에 배정" : "방 배정 샤드 " + shardIds.length + "개"}). 그래서 확장은 <b>새로 만들어지는 방</b>만 덜어 주고, 이미 붐비는 방은 덜어 주지 못한다. 반응도 느리다(기준 초과 후 새 샤드까지 ${evCpu && evRun2 ? fmtS(evRun2.t - evCpu.t) : "-"}). 예측 가능한 피크를 스케줄로 <b>미리</b> 늘려 두는 이유다. app 인스턴스는 2대로 충분해 늘지 않았다(샤드 3개가 기존 인스턴스에 들어감).`;
+
+// 맨 위 카드와 요구사항 표의 반응 시간을 이 실행의 계산값으로 맞춘다
+if (evCpu && evRun2) for (const n of document.querySelectorAll("#tiles, #reqs")) n.innerHTML = n.innerHTML.replaceAll("반응 약 6분 30초", `기준 초과 후 새 샤드까지 ${fmtS(evRun2.t - evCpu.t)}`);
+
+// 표 보기
+document.getElementById("load-table").innerHTML = `<tr><th class="num">시작 후</th><th class="num">접속 봇</th><th class="num">CPU 평균</th><th class="num">CPU 최대</th><th class="num">샤드 실행/목표</th><th class="num">인스턴스</th><th class="num">가장 바쁜 샤드 접속</th></tr>` +
+  TL.filter((p) => p.t % 60 === 0).map((p) => `<tr><td class="num">${fmtMin(p.t)}</td><td class="num">${p.bots}</td><td class="num">${Math.round(p.cpuAvg)}%</td><td class="num">${Math.round(p.cpuMax)}%</td><td class="num">${p.running}/${p.desired}</td><td class="num">${p.inst}</td><td class="num">${p.busiest}</td></tr>`).join("");
+
 
 // ── 스모크 단계 ──
 (() => {
