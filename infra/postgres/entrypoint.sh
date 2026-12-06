@@ -54,7 +54,9 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
     log "S3 에 닿지 못함 → 새 DB 를 만들지 않고 종료한다(ECS 가 다시 띄운다)"
     exit 1
   fi
-  if echo "$BACKUPS" | grep -q '^base_'; then
+  # 파이프(echo | grep -q)를 쓰지 않는다: pipefail 아래에서 grep -q 가 먼저 끝나면 앞쪽이 SIGPIPE 로 실패해
+  # "백업 없음"으로 잘못 판정될 수 있다(예전 코드 'wal-g backup-list | grep -q' 의 유력한 사고 원인).
+  if grep -q '^base_' <<<"$BACKUPS"; then
     started=$(date +%s)
     log "데이터 디렉토리가 비어 있음 → S3 에서 복구 시작 ($WALG_S3_PREFIX)"
     walg backup-fetch "$PGDATA" LATEST
@@ -63,7 +65,8 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
     log "베이스 백업 받음 ($(( $(date +%s) - started ))초). WAL 재생은 Postgres 기동 중에 진행"
   else
     # 베이스 백업은 없는데 WAL 이 남아 있으면 누군가 쓰던 경로다. 새 DB 로 덮지 않는다.
-    if walg st ls wal_005/ 2>/dev/null | grep -q '0000000'; then
+    WALS=$(walg st ls wal_005/ 2>/dev/null || true)
+    if grep -q '0000000' <<<"$WALS"; then
       log "S3 에 베이스 백업은 없는데 WAL 이 있다($WALG_S3_PREFIX) → 새 DB 를 만들지 않고 종료. 경로를 확인하라"
       exit 1
     fi
