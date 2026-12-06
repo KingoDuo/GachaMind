@@ -6,6 +6,9 @@
 |---|---|
 | `smoke.mjs` | 봇 두 명이 가입 → 방 생성 → WS 입장 → 채팅 → 게임 한 판 → 전적·랭킹 반영까지 실제 사용 흐름을 끝까지 수행 |
 | `snapshot.mjs` | AWS 상태(EC2·ASG·ALB 타깃·ECS 서비스)만 기록 |
+| `drill.mjs` | 장애 시연(core / AZ). 인스턴스를 실제로 종료하고 RTO·RPO 를 잰다 |
+| `load.mjs` | 부하 테스트. 게스트 봇으로 방을 채워 스케일아웃을 관찰 |
+| `report.py` | 원시 데이터 → 시각 보고서 `results/report.html` (`report-template.html` 사용) |
 
 ```bash
 # AWS (환경을 켠 뒤: infra/env.sh up)
