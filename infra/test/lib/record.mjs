@@ -1,10 +1,10 @@
 // 테스트 실행(run) 하나의 원시 기록을 남긴다. 모든 테스트(smoke/drill/load)가 이 모양을 공유한다.
 //
 //   results/runs/<run_id>/meta.json      실행 조건(무엇을, 어디에, 어느 커밋으로) + 끝난 뒤 결과 요약
-//   results/runs/<run_id>/events.ndjson  한 줄에 이벤트 하나. 공통 필드 run_id·seq·ts·t_ms·kind + kind 별 필드
+//   results/runs/<run_id>/events.ndjson  한 줄에 이벤트 하나. 공통 필드 run_id, seq, ts, t_ms, kind + kind 별 필드
 //   results/runs.ndjson                  실행마다 한 줄씩 쌓이는 색인(요약). 여러 실행을 비교할 때 여기서 시작한다.
 //
-// NDJSON 이라 append 만 하고(중간에 죽어도 그때까지는 남는다), DuckDB·pandas·jq 가 그대로 읽는다(README.md).
+// NDJSON 이라 append 만 하고(중간에 죽어도 그때까지는 남는다), DuckDB, pandas, jq 가 그대로 읽는다(README.md).
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";

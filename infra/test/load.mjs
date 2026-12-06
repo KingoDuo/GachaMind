@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 부하 테스트(요구사항 E2): 게스트 봇으로 방 여러 개를 채우고 출제자가 계속 그림을 그리게 해서
-// game-session CPU 를 올린다. 그동안 game-session 태스크 수·app 인스턴스 수가 어떻게 따라오는지(스케일아웃) 기록한다.
+// game-session CPU 를 올린다. 그동안 game-session 태스크 수와 app 인스턴스 수가 어떻게 따라오는지(스케일아웃) 기록한다.
 //
 //   node infra/test/load.mjs --target https://gachamind.com --stage final --rooms 20 --bots 8 --rate 30 --minutes 12
 //     --rooms    방 수
@@ -63,7 +63,7 @@ function stroke() {
   return { points: pts, color: "#222222", width: 3 };
 }
 
-/** 봇 하나. 방에 들어가 있다가 자기가 출제자인 동안 RATE 로 그림을 보낸다. 첫 봇은 게임을 시작·재시작한다. */
+/** 봇 하나. 방에 들어가 있다가 자기가 출제자인 동안 RATE 로 그림을 보낸다. 첫 봇은 게임을 시작하고, 끝나면 다시 시작한다. */
 function startBot(room, idx) {
   return new Promise((resolve) => {
     const ws = new WebSocket(wsUrl(room.shard));
@@ -124,6 +124,20 @@ async function awsJson(...a) {
   } catch {
     return null;
   }
+}
+
+async function gsTasks() {
+  const ids = [];
+  for (const status of ["RUNNING", "STOPPED"]) {
+    const r = await awsJson("ecs", "list-tasks", "--cluster", "gachamind", "--service-name", "game-session", "--desired-status", status);
+    ids.push(...(r?.taskArns ?? []));
+  }
+  const out = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const d = await awsJson("ecs", "describe-tasks", "--cluster", "gachamind", "--tasks", ...ids.slice(i, i + 100));
+    for (const t of d?.tasks ?? []) out.push({ task: t.taskArn.split("/").pop(), created: t.createdAt ?? null, started: t.startedAt ?? null, stopped: t.stoppedAt ?? null, stop_code: t.stopCode ?? null, az: t.availabilityZone ?? null });
+  }
+  return out;
 }
 
 async function scaleTick() {
@@ -198,6 +212,9 @@ if (onAws) {
     run.event("cw_metric", { metric: "game-session.CPUUtilization", at: p.Timestamp, avg: p.Average, max: p.Maximum });
   }
   await scaleTick();
+  // game-session 태스크별 실제 생성, 시작, 종료 시각. 30초 조회(aws_scale)보다 정확한 "샤드가 언제 떴나"의 근거.
+  // ECS 는 멈춘 태스크를 약 1시간만 보여 주므로 테스트가 끝나자마자 남긴다.
+  run.event("gs_tasks", { source: "ecs", tasks: await gsTasks() });
   run.event("aws_snapshot", { phase: "end", ...(await snapshotAws()) });
 }
 

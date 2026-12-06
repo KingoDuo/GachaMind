@@ -104,7 +104,7 @@ resource "aws_launch_template" "app" {
     #!/bin/bash
     echo "ECS_CLUSTER=${aws_ecs_cluster.main.name}" >> /etc/ecs/ecs.config
     echo 'ECS_INSTANCE_ATTRIBUTES={"role":"app"}' >> /etc/ecs/ecs.config
-    # 컨테이너에 자기 태스크 id·인스턴스 사설 IP·호스트 포트가 적힌 메타데이터 파일을 넣어 준다.
+    # 컨테이너에 자기 태스크 id, 인스턴스 사설 IP, 호스트 포트가 적힌 메타데이터 파일을 넣어 준다.
     # game-session 이 이걸 읽어 "나는 어느 샤드이고 어디로 오면 되는지"를 Redis 에 등록한다.
     echo "ECS_ENABLE_CONTAINER_METADATA=true" >> /etc/ecs/ecs.config
     # 웜 풀에서 미리 데워질 때는 클러스터에 등록하지 않는다(정지 상태로 대기하다가 꺼내질 때 등록).
@@ -153,7 +153,7 @@ resource "aws_autoscaling_group" "app" {
     version = "$Latest"
   }
 
-  # 웜 풀: 부팅·에이전트 준비까지 마친 인스턴스를 "정지" 상태로 대기시킨다(요구사항 E2).
+  # 웜 풀: 부팅, 에이전트 준비까지 마친 인스턴스를 "정지" 상태로 대기시킨다(요구사항 E2).
   # 피크에 인스턴스가 필요해지면 새로 부팅(2~3분)하는 대신 이걸 켠다(수십 초). 정지 중엔 EBS 값만 든다.
   # 크기는 기본값(ASG max - desired)이라 env.sh down(max 0) 때는 웜 풀도 0 이 된다.
   warm_pool {

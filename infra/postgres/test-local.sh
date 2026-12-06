@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# WAL-G 백업·복구를 AWS 없이 검증한다: SeaweedFS(S3 호환)를 띄우고 postgres 이미지로
+# WAL-G 백업, 복구를 AWS 없이 검증한다: SeaweedFS(S3 호환)를 띄우고 postgres 이미지로
 #   1) 새 DB 기동 → 베이스 백업
 #   2) 행 A 쓰기 → 정상 종료(SIGTERM: WAL 마감) → 디스크 버리고 새 컨테이너 → A 가 복구되는지
 #   3) 행 B 쓰고 70초 대기(archive_timeout 60초 경과) → 강제 종료(SIGKILL, 장애) → 디스크 버리고 복구 → B 가 있는지

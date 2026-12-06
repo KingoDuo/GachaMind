@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 장애 시연(요구사항 A2·B2·C2): 일부러 장애를 내고 서비스가 얼마나 끊겼는지(RTO), 데이터를 얼마나 잃었는지(RPO)를 잰다.
+// 장애 시연(요구사항 A2, B2, C2): 일부러 장애를 내고 서비스가 얼마나 끊겼는지(RTO), 데이터를 얼마나 잃었는지(RPO)를 잰다.
 // ⚠️ AWS 인스턴스를 실제로 종료한다. 켜져 있는 환경(env.sh up)에서만.
 //
 //   node infra/test/drill.mjs --target https://gachamind.com --stage final --scenario core
@@ -7,17 +7,17 @@
 //
 // 시나리오
 //   core  core 인스턴스(redis/rabbitmq/postgres)를 강제 종료 → ASG 가 새로 띄우고 postgres 가 S3 에서 복구
-//   az    core 가 있는 AZ 를 통째로 잃은 상황을 흉내 낸다: 두 ASG 에서 그 AZ 서브넷을 빼고, 그 AZ 의 app·core
-//         인스턴스를 전부 종료하고, 그 AZ 의 NAT 도 정지. 끝나면 서브넷·NAT 를 원래대로 돌린다(--no-restore 로 생략).
+//   az    core 가 있는 AZ 를 통째로 잃은 상황을 흉내 낸다: 두 ASG 에서 그 AZ 서브넷을 빼고, 그 AZ 의 app, core
+//         인스턴스를 전부 종료하고, 그 AZ 의 NAT 도 정지. 끝나면 서브넷, NAT 를 원래대로 돌린다(--no-restore 로 생략).
 //
 // 측정
-//   probe   1초마다 네 경로를 찌른다: web(/api/health) · 매칭(/api/rooms: matchmaking+redis)
-//           · 회원(/api/leaderboard: user+postgres) · 로그인(카나리 old 로 실제 로그인 = 데이터까지 돌아왔는지)
+//   probe   1초마다 네 경로를 찌른다: web(/api/health), 매칭(/api/rooms: matchmaking+redis)
+//           회원(/api/leaderboard: user+postgres), 로그인(기존 회원으로 실제 로그인 = 데이터까지 돌아왔는지)
 //           복구 판정(RTO)은 "로그인" 기준이다. leaderboard 는 빈 DB 에서도 200 일 수 있어 데이터 복구를 보장하지 못한다
 //           (2026-12-06 AZ 시연에서 빈 DB 를 복구로 오판했다).
-//   카나리  장애 75초 전에 가입한 회원(old)과 장애 직전에 가입한 회원(new). 복구 후 로그인이 되는지로 데이터 손실을 본다.
+//   회원    장애 75초 전에 가입한 기존 회원과 장애 직전에 가입한 회원. 복구 후 로그인이 되는지로 데이터 손실을 본다.
 //           old 는 반드시 살아야 하고(아카이브 주기 60초 경과), new 는 잃을 수 있다(B2: ≤60초 손실 허용).
-//   요약    경로별 실패 probe 수와 최장 연속 실패(초), 회원 경로 복구 시간(RTO), 카나리 생존, core AZ 이동
+//   요약    경로별 실패 probe 수와 최장 연속 실패(초), 로그인 복구 시간(RTO), 두 회원의 생존 여부, core AZ 이동
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -66,7 +66,7 @@ async function probeLoop(name, path, init = {}) {
   }
 }
 
-// ── 카나리 회원 ──
+// ── 확인용 회원(기존 회원, 직전 가입 회원) ──
 async function signup(username) {
   const res = await fetch(`${target}/api/auth/signup`, {
     method: "POST",
@@ -126,10 +126,10 @@ probes.push(probeLoop("login", "/api/auth/login", {
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ username: oldUser, password: "drill-pw" }),
 }));
-log(`canary old=${oldUser} 가입. WAL 아카이브 주기(60초)가 지나도록 75초 대기`);
+log(`기존 회원 ${oldUser} 가입. WAL 아카이브 주기(60초)가 지나도록 75초 대기`);
 await sleep(75_000);
 await signup(newUser);
-log(`canary new=${newUser} 가입 직후 장애 주입`);
+log(`직전 가입 회원 ${newUser} 가입 직후 장애 주입`);
 
 const faultAt = run.elapsed();
 let restoreSteps = [];
@@ -194,7 +194,7 @@ const oldOk = await canLogin(oldUser);
 const newOk = await canLogin(newUser);
 const coreAfter = (await asg("gachamind-core")).Instances.find((i) => i.LifecycleState === "InService");
 const coreAzAfter = coreAfter ? coreAfter.AvailabilityZone : null;
-log(`canary old=${oldOk ? "생존" : "유실"} new=${newOk ? "생존" : "유실"} · core ${coreAzBefore} → ${coreAzAfter}`);
+log(`기존 회원 ${oldOk ? "생존" : "유실"}, 직전 가입 회원 ${newOk ? "생존" : "유실"}, core ${coreAzBefore} → ${coreAzAfter}`);
 run.event("aws_snapshot", { phase: "recovered", ...(await snapshotAws()) });
 
 if (scenario === "az" && restore) {
@@ -203,7 +203,7 @@ if (scenario === "az" && restore) {
     if (s.nat?.length) await aws("ec2", "start-instances", "--instance-ids", ...s.nat);
   }
   run.event("drill", { action: "restore", steps: restoreSteps });
-  log("ASG 서브넷·NAT 원상 복구");
+  log("ASG 서브넷, NAT 원상 복구");
 }
 
 function outage(name) {

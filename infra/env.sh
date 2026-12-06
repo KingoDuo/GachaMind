@@ -10,8 +10,8 @@
 #
 # 사용법: infra/env.sh up [max=4] | down | status
 #   up      입구 생성(terraform, 2~3분) → NAT 시작 → core 1대 → app min 2. core 가 뜨고 DB 복구까지 3~6분.
-#   down    postgres 정상 종료(WAL 마감·S3 확인) → app·core 인스턴스 종료 → NAT 정지 → 입구 삭제.
-#   status  입구·인스턴스·ECS 서비스·최근 백업 상태.
+#   down    postgres 정상 종료(WAL 마감, S3 확인) → app, core 인스턴스 종료 → NAT 정지 → 입구 삭제.
+#   status  입구, 인스턴스, ECS 서비스, 최근 백업 상태.
 #
 # 꺼 둔 동안 남는 비용: NAT 인스턴스 EBS 2개(8GB), S3 백업, Route53 존.
 #
@@ -28,7 +28,7 @@ BUCKET="gachamind-pg-backup-$(aws sts get-caller-identity --query Account --outp
 
 # 입구만 켜고 끈다. 이미지 태그는 지금 배포된 그대로(deploy.sh apply 는 서비스를 안 적으면 태그를 바꾸지 않는다).
 edge() {
-  echo "==> 입구(ALB·DNS) edge_enabled=$1"
+  echo "==> 입구(ALB, DNS) edge_enabled=$1"
   EDGE_ENABLED="$1" "$DEPLOY" apply
 }
 

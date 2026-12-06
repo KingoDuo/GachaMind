@@ -115,7 +115,7 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
 
   <div class="card">
     <h3>① 한눈에: 봇 → 부하 → 샤드 (같은 시간축, 연동)</h3>
-    <p class="sub" style="margin-bottom:0">세 패널은 시간축을 공유한다. 아무 패널에나 마우스를 올리면 그 시점의 값이 한꺼번에 보인다. 세로 점선의 번호는 아래 사건 목록과 같다.</p>
+    <p class="sub" style="margin-bottom:0">세 패널은 시간축을 공유한다. 아무 패널에나 마우스를 올리면 그 시점의 값이 한꺼번에 보인다. 세로 점선의 번호는 아래 사건 목록과 같다. CPU 는 CloudWatch 1분 평균이라 1분 구간마다 계단으로 그렸고, 샤드 수는 ECS 태스크의 실제 시작과 종료 시각으로 셌다.</p>
     <div class="panel-title">접속한 봇</div><div id="p-bots"></div>
     <div class="panel-title">game-session CPU 사용률</div>
     <div class="legend"><span class="line" style="--sw: var(--series-2)">평균 (모든 샤드)</span><span class="line" style="--sw: var(--series-4)">최대 (가장 바쁜 샤드)</span><span class="dash" style="--sw: var(--text-secondary)">스케일아웃 기준 60%</span></div>
@@ -300,12 +300,16 @@ document.getElementById("rpo").innerHTML = `<tr><th>시연</th><th>기존 회원
 
 // ── 부하: 데이터 결합 ──
 // 원시 데이터의 주기가 서로 다르다: 봇 수 10초, AWS 용량 30초, CloudWatch CPU 1분.
-// 10초 격자 하나로 맞춘다. 계단형 값(봇, 샤드, 인스턴스)은 직전 값을 유지하고, CPU 는 1분 평균을 그 분의 가운데에 두고 선형 보간한다.
+// 10초 격자 하나로 맞춘다. 모두 계단형이다(직전 값 유지). CPU 는 1분 평균 하나가 그 1분 구간 전체의 값이다.
+//   선형 보간하면 구간 가운데 사이를 직선으로 이어 실제보다 먼저 오르내리는 것처럼 보인다(실제로 그렇게 잘못 읽혔다).
+// 실행 중 샤드 수는 ECS 태스크의 실제 시작과 종료 시각으로 센다(30초 조회는 늦고 빠지기도 한다).
 const LD = DATA.load;
 const BOTS_PER_ROOM = LD.params.bots;
 const rampEnd = Math.max(...LD.rooms.map((r) => r[0]));
 const tEnd = Math.max(...LD.ticks.map((t) => t[0]), ...LD.scale.map((s) => s[0]));
-const cpuPts = LD.cpu.map((c) => [Math.max(0, c[0] + 30), c[1], c[2]]);
+const cpuPts = LD.cpu.map((c) => [Math.max(0, c[0]), c[1], c[2]]); // [구간 시작, 평균, 최대]
+const cpuBin = (t, i) => stepAt(cpuPts, t, i, null);
+const runningAt = (t) => LD.tasks.length ? LD.tasks.filter(([s, e]) => s != null && s <= t && (e == null || e > t)).length : stepAt(LD.scale, t, 2, LD.scale[0][2]);
 function stepAt(pts, t, i, before = null) { let v = before; for (const p of pts) { if (p[0] <= t) v = p[i]; else break; } return v; }
 function interp(pts, t, i) {
   if (!pts.length) return null;
@@ -323,9 +327,9 @@ function busiestAt(t) {
 }
 const TL = [];
 for (let t = 0; t <= tEnd; t += 10) {
-  const running = stepAt(LD.scale, t, 2, LD.scale[0][2]);
+  const running = runningAt(t);
   const bots = stepAt(LD.ticks, t, 1, 0);
-  TL.push({ t, bots, cpuAvg: interp(cpuPts, t, 1), cpuMax: interp(cpuPts, t, 2), desired: stepAt(LD.scale, t, 1, LD.scale[0][1]), running, inst: stepAt(LD.scale, t, 3, LD.scale[0][3]), perAvg: running ? bots / running : null, busiest: busiestAt(t) });
+  TL.push({ t, bots, cpuAvg: cpuBin(t, 1), cpuMax: cpuBin(t, 2), desired: stepAt(LD.scale, t, 1, LD.scale[0][1]), running, inst: stepAt(LD.scale, t, 3, LD.scale[0][3]), perAvg: running ? bots / running : null, busiest: busiestAt(t) });
 }
 const at = (t) => TL.reduce((b, p) => (Math.abs(p.t - t) < Math.abs(b.t - t) ? p : b), TL[0]);
 
@@ -333,13 +337,13 @@ const at = (t) => TL.reduce((b, p) => (Math.abs(p.t - t) < Math.abs(b.t - t) ? p
 const firstT = (pred) => { const p = TL.find(pred); return p ? p.t : null; };
 const firstScale = (i, v) => { const s = LD.scale.find((x) => x[i] >= v); return s ? s[0] : null; };
 const EV = [
-  { t: firstT((p) => p.cpuAvg >= 60), label: "CPU 평균이 60% 를 넘음" },
+  { t: firstT((p) => p.cpuAvg >= 60), label: "CPU 평균이 60% 를 넘음 (1분 평균 기준, 그 구간 시작)" },
   { t: rampEnd, label: `방 ${LD.params.rooms}개 생성 끝 (봇 ${LD.params.rooms * BOTS_PER_ROOM}명)` },
   { t: firstScale(1, 2), label: "샤드 목표 1 → 2 (자동 확장 결정)" },
-  { t: firstScale(2, 2), label: "샤드 2개 실행" },
+  { t: firstT((p) => p.running >= 2), label: "샤드 2개 실행" },
   { t: firstScale(1, 3), label: "샤드 목표 2 → 3" },
   { t: LD.stopped, label: "부하 종료 (봇 모두 끊음)" },
-  { t: firstScale(2, 3), label: "샤드 3개 실행" },
+  { t: firstT((p) => p.running >= 3), label: "샤드 3개 실행" },
 ].filter((e) => e.t != null).sort((a, b) => a.t - b.t).map((e, i) => ({ ...e, n: i + 1 }));
 const evCpu = EV.find((e) => e.label.startsWith("CPU")), evRun2 = EV.find((e) => e.label === "샤드 2개 실행"), evDes2 = EV.find((e) => e.label.startsWith("샤드 목표 1"));
 
@@ -394,8 +398,8 @@ panel("p-bots", { H: 120, yMax: 350, yTicks: [0, 100, 200, 300], yFmt: (v) => `$
   lines: [{ v: (p) => p.bots, color: "--series-1", label: { t: 300, text: "접속 봇" } }] });
 panel("p-cpu", { H: 150, yMax: 100, yTicks: [0, 20, 40, 60, 80, 100], yFmt: (v) => `${v}%`, threshold: { v: 60 },
   lines: [
-    { v: (p) => p.cpuAvg, color: "--series-2", label: { t: 900, text: "평균", dy: 16 } },
-    { v: (p) => p.cpuMax, color: "--series-4", label: { t: 840, text: "최대 (가장 바쁜 샤드)" } },
+    { v: (p) => p.cpuAvg, color: "--series-2", step: true, label: { t: 900, text: "평균", dy: 16 } },
+    { v: (p) => p.cpuMax, color: "--series-4", step: true, label: { t: 840, text: "최대 (가장 바쁜 샤드)" } },
   ] });
 panel("p-cap", { H: 120, yMax: 4, yTicks: [0, 1, 2, 3, 4], yFmt: (v) => `${v}`,
   lines: [
@@ -410,9 +414,9 @@ document.getElementById("events").innerHTML = EV.map((e) => `<span class="n">${e
 (() => {
   const S = [
     { key: "bots", name: "접속 봇", color: "--series-1", lt: 240 },
-    { key: "cpuAvg", name: "CPU 평균", color: "--series-2", lt: 870 },
+    { key: "cpuAvg", name: "CPU 평균", color: "--series-2", lt: 870, step: true },
     { key: "running", name: "샤드 실행 중", color: "--series-3", lt: 1150, step: true },
-    { key: "cpuMax", name: "CPU 최대", color: "--series-4", lt: 600 },
+    { key: "cpuMax", name: "CPU 최대", color: "--series-4", lt: 600, step: true },
   ];
   for (const s of S) s.max = Math.max(...TL.map((p) => p[s.key] ?? 0));
   document.getElementById("idx-legend").innerHTML = S.map((s) => `<span class="line" style="--sw: var(${s.color})">${s.name} (100% = ${Math.round(s.max)}${s.key.startsWith("cpu") ? "%" : s.key === "bots" ? "명" : "개"})</span>`).join("");
@@ -429,7 +433,8 @@ document.getElementById("events").innerHTML = EV.map((e) => `<span class="n">${e
   for (const v of [0, 20, 40, 60, 80, 100]) { el("line", { x1: L, x2: Wd - R, y1: y(v), y2: y(v) }, gg); txt(svg, L - 6, y(v) + 4, `${v}%`, { "text-anchor": "end" }); }
   for (const v of [0, 100, 200, 300]) txt(svg, x(v), H - 14, `${v}명`, { "text-anchor": "middle" });
   txt(svg, Wd - R, H - 2, "접속 봇 →", { "text-anchor": "end" });
-  const pts = cpuPts.filter((c) => c[0] < LD.stopped).map(([t, avg, mx]) => { const p = at(t); return { t, avg, mx, bots: p.bots, sh: p.running }; });
+  // 1분 구간마다 한 점. 봇 수와 샤드 수는 그 구간 끝 시점 값(구간 중에 샤드가 바뀌면 끝 값으로 칠한다).
+  const pts = cpuPts.filter((c) => c[0] + 60 <= LD.stopped).map(([t, avg, mx]) => { const p = at(t + 50); return { t, avg, mx, bots: p.bots, sh: p.running }; });
   const seq = (n) => css(n >= 3 ? "--seq-3" : n === 2 ? "--seq-2" : "--seq-1");
   const present = [...new Set(pts.map((p) => p.sh))].sort();
   document.getElementById("scatter-legend").innerHTML = present.map((n) => `<span style="--sw: var(--seq-${Math.min(n, 3)})">샤드 ${n}개</span>`).join("") +
@@ -466,7 +471,7 @@ document.getElementById("events").innerHTML = EV.map((e) => `<span class="n">${e
   hit.addEventListener("mouseleave", hideTip);
 })();
 
-document.getElementById("load-callout").innerHTML = `<b>읽는 법:</b> 봇이 늘자 CPU 가 올랐고, 기준(60%)을 넘은 뒤 자동 확장으로 샤드가 1 → ${Math.max(...TL.map((p) => p.running))}개가 됐다. 샤드가 늘면서 <b>평균</b> CPU 와 <b>샤드 평균</b> 접속 수는 내려갔지만, <b>가장 바쁜 샤드</b>의 부하는 그대로였다. 방은 처음 만들어진 샤드에 남고 옮겨지지 않기 때문이다(${shardIds.length === 1 ? "이번 실행에서는 방 " + LD.params.rooms + "개가 모두 첫 샤드에 배정" : "방 배정 샤드 " + shardIds.length + "개"}). 그래서 확장은 <b>새로 만들어지는 방</b>만 덜어 주고, 이미 붐비는 방은 덜어 주지 못한다. 반응도 느리다(기준 초과 후 새 샤드까지 ${evCpu && evRun2 ? fmtS(evRun2.t - evCpu.t) : "-"}). 예측 가능한 피크를 스케줄로 <b>미리</b> 늘려 두는 이유다. app 인스턴스는 2대로 충분해 늘지 않았다(샤드 3개가 기존 인스턴스에 들어감). 처음 3대였던 것은 이 테스트 직전의 게임 서버 배포 흔적이다. 롤링 배포로 옛 태스크와 새 태스크가 잠깐 함께 떠야 해서 웜 풀에서 1대를 더 꺼냈고, 그 인스턴스가 비어 있다가 2분쯤 자동으로 정리됐다.`;
+document.getElementById("load-callout").innerHTML = `<b>읽는 법:</b> 봇이 늘자 CPU 가 올랐고, 기준(60%)을 넘은 뒤 자동 확장으로 샤드가 1 → ${Math.max(...TL.map((p) => p.running))}개가 됐다. 샤드가 늘면서 <b>평균</b> CPU 와 <b>샤드 평균</b> 접속 수는 내려갔지만, <b>가장 바쁜 샤드</b>의 부하는 그대로였다. 방은 처음 만들어진 샤드에 남고 옮겨지지 않기 때문이다(${shardIds.length === 1 ? "이번 실행에서는 방 " + LD.params.rooms + "개가 모두 첫 샤드에 배정" : "방 배정 샤드 " + shardIds.length + "개"}). 그래서 확장은 <b>새로 만들어지는 방</b>만 덜어 주고, 이미 붐비는 방은 덜어 주지 못한다. 참고로 CPU 계단이 샤드 2개 실행(13분 20초)보다 조금 먼저(12분 48초) 내려가 보이는 것은 CloudWatch 가 1분에 값 하나만 주기 때문이다. 12분 48초부터 1분 동안의 평균에 샤드 2가 뜬 뒤의 시간이 섞여 있다. 반응도 느리다(기준 초과 후 새 샤드까지 ${evCpu && evRun2 ? fmtS(evRun2.t - evCpu.t) : "-"}). 예측 가능한 피크를 스케줄로 <b>미리</b> 늘려 두는 이유다. app 인스턴스는 2대로 충분해 늘지 않았다(샤드 3개가 기존 인스턴스에 들어감). 처음 3대였던 것은 이 테스트 직전의 게임 서버 배포 흔적이다. 롤링 배포로 옛 태스크와 새 태스크가 잠깐 함께 떠야 해서 웜 풀에서 1대를 더 꺼냈고, 그 인스턴스가 비어 있다가 2분쯤 자동으로 정리됐다.`;
 
 // 맨 위 카드와 요구사항 표의 반응 시간을 이 실행의 계산값으로 맞춘다
 if (evCpu && evRun2) for (const n of document.querySelectorAll("#tiles, #reqs")) n.innerHTML = n.innerHTML.replaceAll("반응 약 6분 30초", `기준 초과 후 새 샤드까지 ${fmtS(evRun2.t - evCpu.t)}`);

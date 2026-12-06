@@ -58,7 +58,15 @@ def main():
         "ticks": [[round(e["t_ms"] / 1000), e["connected"], e["recv"]] for e in ev if e["kind"] == "load_tick"],
         "rooms": [[round(e["t_ms"] / 1000), e["index"], e["shard"]] for e in ev if e["kind"] == "room"],
         "stopped": next(round(e["t_ms"] / 1000) for e in ev if e["kind"] == "load_stopped"),
+        # 태스크별 실제 시작과 종료(초, 실행 시작 기준). 있으면 30초 조회 대신 이걸로 "실행 중 샤드 수"를 센다.
+        "tasks": [],
+        "tasks_source": None,
     }
+    rel = lambda iso: None if not iso else round((datetime.datetime.fromisoformat(iso) - start).total_seconds())
+    for e in ev:
+        if e["kind"] == "gs_tasks":
+            load["tasks"] = [[rel(t["started"]), rel(t["stopped"])] for t in e["tasks"] if t.get("started")]
+            load["tasks_source"] = e.get("source")
 
     smoke = {"run_id": RUNS["smoke"], "steps": [{"name": e["name"], "ms": e["duration_ms"]} for e in events(RUNS["smoke"]) if e["kind"] == "step"]}
 

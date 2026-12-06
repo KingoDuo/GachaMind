@@ -4,9 +4,9 @@
 
 | 스크립트 | 하는 일 |
 |---|---|
-| `smoke.mjs` | 봇 두 명이 가입 → 방 생성 → WS 입장 → 채팅 → 게임 한 판 → 전적·랭킹 반영까지 실제 사용 흐름을 끝까지 수행 |
-| `snapshot.mjs` | AWS 상태(EC2·ASG·ALB 타깃·ECS 서비스)만 기록 |
-| `drill.mjs` | 장애 시연(core / AZ). 인스턴스를 실제로 종료하고 RTO·RPO 를 잰다 |
+| `smoke.mjs` | 봇 두 명이 가입 → 방 생성 → WS 입장 → 채팅 → 게임 한 판 → 전적, 랭킹 반영까지 실제 사용 흐름을 끝까지 수행 |
+| `snapshot.mjs` | AWS 상태(EC2, ASG, ALB 타깃, ECS 서비스)만 기록 |
+| `drill.mjs` | 장애 시연(core / AZ). 인스턴스를 실제로 종료하고 RTO, RPO 를 잰다 |
 | `load.mjs` | 부하 테스트. 게스트 봇으로 방을 채워 스케일아웃을 관찰 |
 | `report.py` | 원시 데이터 → 시각 보고서 `results/report.html` (`report-template.html` 사용) |
 
@@ -18,7 +18,7 @@ node infra/test/smoke.mjs --target http://localhost:3000 --stage local
 ```
 
 `--stage` 는 **어느 인프라 단계에서 돌렸는지** 붙이는 이름이다(`baseline`, `step1-network`, `step2-db-backup` …). 단계 간 비교의 축이므로 같은 단계는 같은 이름을 쓴다.
-smoke 는 실제 회원 두 명(`smoke-<시각>-a/b`)을 가입시키고 한 판을 전적·랭킹에 남긴다.
+smoke 는 실제 회원 두 명(`smoke-<시각>-a/b`)을 가입시키고 한 판을 전적, 랭킹에 남긴다.
 
 ## 결과 저장 구조
 
@@ -32,7 +32,7 @@ results/
 
 - `run_id` = `<UTC 시작시각>-<test>-<stage>` 예) `20261204T153012Z-smoke-baseline`. 정렬하면 시간순.
 - 모든 파일은 git 에 커밋한다(작다). 나중에 커지면 `gzip` 하거나 S3 로 옮겨도 형식은 그대로다.
-- 형식이 **NDJSON(줄마다 JSON)** 인 이유: 중간에 죽어도 그때까지의 줄은 남고(append), 스키마를 미리 고정하지 않아도 되며, DuckDB·pandas·jq·스프레드시트가 그대로 읽는다.
+- 형식이 **NDJSON(줄마다 JSON)** 인 이유: 중간에 죽어도 그때까지의 줄은 남고(append), 스키마를 미리 고정하지 않아도 되며, DuckDB, pandas, jq, 스프레드시트가 그대로 읽는다.
 
 ### 이벤트 스키마 (`events.ndjson`)
 
@@ -54,7 +54,7 @@ results/
 | `http` | `method, path, label, status, duration_ms, error` | HTTP 요청 하나. `status` 0 = 연결 실패 |
 | `ws_open` | `client, url, duration_ms` | WebSocket 연결 성립(핸드셰이크 시간) |
 | `ws_send` / `ws_recv` | `client, type, bytes` | WS 메시지 하나(본문은 남기지 않음) |
-| `ws_close` / `ws_error` | `client, code, reason` / `error` | WS 종료·오류 |
+| `ws_close` / `ws_error` | `client, code, reason` / `error` | WS 종료, 오류 |
 | `round` | `round, total, draw_relay_ms, answer_ack_ms` | 게임 한 라운드의 지연: 그림 전달, 정답 판정 응답 |
 | `aws_snapshot` | `phase, lb, ec2[], asg[], targets[], services[]` | 그 시점 AWS 상태(lib/aws.mjs) |
 
@@ -85,7 +85,7 @@ GROUP BY ALL ORDER BY r.stage, e.path;
 SELECT run_id, name, error FROM read_json_auto('infra/test/results/runs/*/events.ndjson', union_by_name=true)
 WHERE kind = 'step' AND status = 'fail';
 
--- CSV/Parquet 로 내보내기(스프레드시트·노트북용)
+-- CSV/Parquet 로 내보내기(스프레드시트, 노트북용)
 COPY (SELECT * FROM read_json_auto('infra/test/results/runs/*/events.ndjson', union_by_name=true))
 TO 'events.parquet' (FORMAT parquet);
 ```

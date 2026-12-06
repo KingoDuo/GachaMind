@@ -1,9 +1,9 @@
-# NAT 인스턴스: 사설 서브넷의 core 가 밖으로 "나가기만" 하는 길(ECR·Docker Hub 이미지, ECS·SSM·CloudWatch API).
+# NAT 인스턴스: 사설 서브넷의 core 가 밖으로 "나가기만" 하는 길(ECR, Docker Hub 이미지, ECS, SSM, CloudWatch API).
 #
 # 관리형 NAT Gateway 대신 인스턴스를 쓰는 이유(요구사항 D1: 평소 꺼 둠):
 #   NAT Gateway 는 켜 두는 시간만큼 과금되고(서울 시간당 ~$0.059, 한 달 ~$43 × AZ 수) 정지가 없다.
 #   t4g.nano 는 시간당 $0.0052 이고 env.sh down 때 정지하면 EBS 값만 남는다.
-#   대신 이 인스턴스의 가용성·패치는 우리 몫이다(Gateway 는 AWS 가 AZ 안에서 이중화한다).
+#   대신 이 인스턴스의 가용성, 패치는 우리 몫이다(Gateway 는 AWS 가 AZ 안에서 이중화한다).
 # AZ 마다 하나씩 둔다 — 하나를 공유하면 그 AZ 가 죽을 때 다른 AZ 의 core 도 밖으로 못 나가 복구가 막힌다.
 #
 # 원리: 사설 서브넷 라우팅 테이블의 기본 경로가 이 인스턴스의 ENI 를 가리킨다(network.tf).

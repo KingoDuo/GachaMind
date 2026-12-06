@@ -1,4 +1,4 @@
-# gachamind 운영 Postgres = 공식 postgres:16 + WAL-G(연속 백업·복구).
+# gachamind 운영 Postgres = 공식 postgres:16 + WAL-G(연속 백업, 복구).
 #
 # 데이터의 원본은 S3 다. 인스턴스 디스크(/data/postgres)는 캐시일 뿐이라, core 인스턴스가 다른 AZ 에 새로 떠서
 # 디스크가 비어 있으면 S3 의 마지막 베이스 백업 + 그 뒤 WAL 을 받아 복구한다(entrypoint.sh).
