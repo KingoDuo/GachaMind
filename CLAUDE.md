@@ -145,6 +145,13 @@ Docker 이미지는 루트 `Dockerfile` 하나로 만든다(`--build-arg SERVICE
   - core 가 안 붙어 있는 동안 배포가 돌면 circuit breaker 가 core 서비스(redis/rabbitmq)를 **옛 태스크 정의로 롤백**할 수 있다. `update-service --task-definition gachamind-<svc> --force-new-deployment` 로 최신 리비전으로 되돌린다.
   - 운영 DB 스키마가 옛 `synchronize` 시절 것이면 마이그레이션이 `IF NOT EXISTS` 로 건너뛰어 컬럼이 안 맞는다(`column User.username does not exist`). 데이터가 없으면 앱 테이블(`users`, `games`, `game_players`, `user_stats`, `migrations`)을 지우고 user 를 재시작한다.
   - 전체 종료 때 managed draining 은 동작하지 않는다 — 롤링(min 100%) 서비스는 대체 태스크를 다른 인스턴스에 먼저 놓아야 옛 태스크를 내리는데 놓을 곳이 없어 `Terminating:Wait` 에서 hook 만료(1시간)까지 멈춘다. 그래서 `env.sh down` 은 lifecycle 액션을 바로 CONTINUE 로 완료해 인스턴스를 끈다. draining 이 의미 있는 건 인스턴스가 여럿 남는 스케일인뿐.
+- **2026-12-06 새 구조 검증에서 배운 것**(결과: `infra/test/results/REPORT.md`):
+  - postgres entrypoint 에서 `wal-g backup-list | grep -q` 를 pipefail 아래 쓰면 grep 이 먼저 끝날 때 SIGPIPE 로 "백업 없음" 판정 → 빈 DB 생성. 종료 코드로 없음/실패를 가르고, 파이프 대신 here-string. 백업 경로가 오염되면 `pg_backup_generation` 을 올린다.
+  - t4g.nano(NAT)에서 `dnf install` 은 OOM 으로 죽는다 — 설치 중 스왑.
+  - 태스크 메타데이터의 컨테이너 순서는 태스크마다 다르다(Service Connect 프록시가 먼저 올 수 있음). 이름 순서가 아니라 포트로 찾는다.
+  - ALB 를 지운 동안엔 타깃그룹이 연결된 ECS 서비스를 갱신할 수 없다 → load_balancer 블록도 edge_enabled 를 따른다.
+  - ASG 서브넷을 바꾸면 AZ 재균형으로 인스턴스가 교체되고, 그 위 gs-gateway 를 지나는 WebSocket 이 끊긴다(클라 재연결 필요). game-session 샤드는 scale-in 보호로 방이 끝날 때까지 남는다.
+  - 측정값: core/AZ 장애 RTO(로그인, 데이터 포함) 94~126초, web 끊김 0초, 75초 전 데이터 생존. CPU 목표 추적은 60% 초과 후 새 샤드까지 ~6.5분 — 예측 가능한 피크는 스케줄로 미리 늘린다.
 - 접속/로그: SSH 없음. `aws ssm start-session --target <instance_id>`, 로그는 CloudWatch `/gachamind/<service>`(Service Connect 프록시 로그는 같은 그룹의 `service-connect/` 스트림).
 - **검증 테스트**: `infra/test`(smoke·drill·load·snapshot). 결과는 `infra/test/results` 에 NDJSON 원시 데이터로 쌓고(`runs.ndjson` 색인 + `runs/<run_id>/events.ndjson`), `--stage` 로 인프라 단계별 비교. 스키마·DuckDB 예시는 `infra/test/README.md`. drill 은 인스턴스를 실제로 종료한다(core / AZ 장애).
 - `deploy.sh` 의 이미지 목록은 앱 6개 + `postgres`(`infra/postgres` 를 빌드). `deploy.sh plan` 은 apply 와 같은 변수로 plan 만.

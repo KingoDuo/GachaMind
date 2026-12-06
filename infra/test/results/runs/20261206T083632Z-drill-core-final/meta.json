@@ -1,0 +1,47 @@
+{
+  "run_id": "20261206T083632Z-drill-core-final",
+  "test": "drill-core",
+  "stage": "final",
+  "target": "https://gachamind.com",
+  "params": {
+    "scenario": "core",
+    "restore": true
+  },
+  "started_at": "2026-12-06T08:36:32.289Z",
+  "ended_at": "2026-12-06T08:40:08.619Z",
+  "duration_ms": 216330,
+  "result": "pass",
+  "summary": {
+    "scenario": "core",
+    "core_az_before": "ap-northeast-2b",
+    "core_az_after": "ap-northeast-2a",
+    "rto_member_s": 117,
+    "web": {
+      "probes": 131,
+      "failed": 0,
+      "longest_gap_s": 0
+    },
+    "match": {
+      "probes": 69,
+      "failed": 32,
+      "longest_gap_s": 32
+    },
+    "member": {
+      "probes": 121,
+      "failed": 103,
+      "longest_gap_s": 101
+    },
+    "canary_old_survived": true,
+    "canary_new_survived": false
+  },
+  "git": {
+    "sha": "68007ded92c2f0cde387c4ded31872a5c8d1a6fe",
+    "branch": "dev",
+    "dirty": true
+  },
+  "runner": {
+    "host": "seonghyeon-us-Laptop.local",
+    "node": "v25.9.0",
+    "platform": "darwin"
+  }
+}

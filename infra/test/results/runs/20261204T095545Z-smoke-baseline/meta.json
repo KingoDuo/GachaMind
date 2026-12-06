@@ -1,0 +1,49 @@
+{
+  "run_id": "20261204T095545Z-smoke-baseline",
+  "test": "smoke",
+  "stage": "baseline",
+  "target": "https://gachamind.com",
+  "params": {
+    "snapshot": true
+  },
+  "started_at": "2026-12-04T09:55:45.092Z",
+  "ended_at": "2026-12-04T09:56:01.724Z",
+  "duration_ms": 16632,
+  "result": "pass",
+  "summary": {
+    "steps_total": 13,
+    "steps_passed": 13,
+    "failed_step": null,
+    "room_id": "RGMJA",
+    "shard": "caca2faec6f149718c2df7aec0104cb2",
+    "ws_open_ms": [
+      16,
+      32
+    ],
+    "chat_relay_ms": 9,
+    "game_ms": 8192,
+    "rounds": [
+      {
+        "round": 1,
+        "draw_relay_ms": 42,
+        "answer_ack_ms": 12
+      },
+      {
+        "round": 2,
+        "draw_relay_ms": 15,
+        "answer_ack_ms": 1
+      }
+    ],
+    "result_pipeline_ms": 601
+  },
+  "git": {
+    "sha": "68007ded92c2f0cde387c4ded31872a5c8d1a6fe",
+    "branch": "dev",
+    "dirty": true
+  },
+  "runner": {
+    "host": "seonghyeon-us-Laptop.local",
+    "node": "v25.9.0",
+    "platform": "darwin"
+  }
+}
